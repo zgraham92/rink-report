@@ -11,6 +11,8 @@ The owner, Zack, is not a developer and usually sends change requests from the a
 - `.github/workflows/deploy.yml` rebuilds the data and publishes `site/` to GitHub Pages on every push to `main`, and twice a day on a schedule.
 - `site/sw.js` caches the app for offline use. Bump `CACHE` when you change files the app loads.
 - Profiles are stored on the device (`rr:profiles` in localStorage). Sign-in (being tested, shown only on devices that opened `#signin`) uses Supabase: email links and Google. `SB_URL` and `SB_KEY` at the top of the sign-in section of `app.js` are the project's public address and publishable key. The database table and its access rules are in `supabase/setup.sql`. Never put a Supabase secret key or database password in the repository.
+- Signed-in people get a username, an avatar and icebucks, and can send rink reports (tags, note, photo). Avatars are drawn by `site/avatar.js`, which also lists the shop items and prices. After changing items or prices, run `node scripts/shop_sql.js` to copy them into `supabase/02_players_reports.sql`, then the owner reruns that file in Supabase. Icebucks amounts and limits live in the `rewards` table and blocked words in `blocked_words`; the owner can edit both in the Supabase Table Editor. All writes go through database functions in that file, never straight to tables.
+- Report photos stay hidden until an admin (a row in `admins`) approves them in the app's review screen. Profile photos are private to their owner. Don't use NHL (or other league) team names, logos or crests in avatar items.
 
 ## Before you finish a change
 

@@ -139,7 +139,12 @@
       history.replaceState(null, '', location.pathname + location.search + '#signin');
     }
   })();
-  function applySignin() { if (acctBtn) { acctBtn.hidden = !signinOn; acctBtn.textContent = user ? 'Account' : 'Sign in'; } }
+  function applySignin() {
+    if (!acctBtn) return;
+    acctBtn.hidden = !signinOn;
+    if (user && me && me.username) acctBtn.innerHTML = '<span class="hav">' + Avatar.svg(me.avatar) + '</span>' + esc(me.username);
+    else acctBtn.textContent = user ? 'Profile' : 'Sign in';
+  }
   applySignin();
   function loadScript(src) {
     return new Promise(function (resolve, reject) {
@@ -165,8 +170,8 @@
     applySignin();
     // Only signing out unlinks this device; an expired sign-in keeps the link so the newer copy still wins later.
     if (event === 'SIGNED_OUT') { linked = null; store.set('rr:linked', null); }
-    if (!user) { refreshAcct(); return; }
-    if (before !== user.id) pull();
+    if (!user) { me = null; myPhotoUrl = null; acctView = 'main'; applySignin(); refreshAcct(); return; }
+    if (before !== user.id) { me = null; pull(); loadMe(); }
   }
   function copyProfile(p) { return { id: p.id, name: p.name, age: p.age == null ? null : p.age, favs: (p.favs || []).slice(), kinds: (p.kinds || []).slice() }; }
   function mergeProfiles(remote, local) {
@@ -212,23 +217,22 @@
   function refreshAcct() { if (acctOpen()) renderAcct(); }
   function openAccount() {
     document.getElementById('sheet-body').innerHTML = '<div id="acct"></div>';
-    if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', '');
+    if (!sheet.open) { if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', ''); }
     renderAcct();
     if (!sb && SB_URL && SB_KEY) startAuth().then(renderAcct, function () { acctMsg = 'Sign-in couldn\u2019t load. Check your connection.'; renderAcct(); });
   }
   function renderAcct() {
     var el = document.getElementById('acct');
     if (!el) return;
-    var h = '<h2 id="sheet-title" style="margin:0 0 6px">' + (user ? 'Your account' : 'Sign in') + '</h2>';
+    var h = user && sb ? '' : '<h2 id="sheet-title" style="margin:0 0 6px">Sign in</h2>';
     var msg = acctMsg ? '<p class="warn" role="status">' + esc(acctMsg) + '</p>' : '';
     if (!SB_URL || !SB_KEY) {
       h += '<p class="muted">Sign-in isn\u2019t connected yet. It works once the Supabase project\u2019s address and key are added to the app.</p>';
     } else if (!sb) {
       h += msg + '<p class="muted">Loading\u2026</p>';
     } else if (user) {
-      h += '<p style="margin:0 0 4px">Signed in as <b>' + esc(user.email || 'you') + '</b></p>' + msg +
-        (acctMsg ? '' : '<p class="muted small" style="margin:0">Your profiles and saved rinks are saved to your account. Sign in on another device to see them there.</p>') +
-        '<div class="btnrow"><button type="button" class="btn" data-act="signout">Sign out</button><button type="button" class="btn" data-act="closesheet">Close</button></div>';
+      h += renderProfile(msg);
+      if (acctView === 'avatar' || acctView === 'photo') { el.innerHTML = h; bindFile('pphoto', uploadMyPhoto); return; }
     } else if (acctSent) {
       h += msg + '<p>We sent a sign-in link to <b>' + esc(acctSent) + '</b>. Open it on the device you want to sign in on.</p>' +
         '<p class="muted small">No email after a few minutes? Check your junk folder, or try again.</p>' +
@@ -240,7 +244,7 @@
         '<form id="aform"><label class="flabel" for="aemail">Email</label>' +
         '<input type="email" id="aemail" autocomplete="email" required placeholder="you@example.com">' +
         '<div class="btnrow"><button type="submit" class="btn pri">Email me a sign-in link</button><button type="button" class="btn" data-act="closesheet">Cancel</button></div></form>' +
-        '<p class="muted small" style="margin-top:14px">Your account stores your email and your profiles (names, ages and saved rinks). Without signing in, everything stays on this device.</p>';
+        '<p class="muted small" style="margin-top:14px">Signing in lets you send rink reports, earn icebucks and build your avatar. Your account stores your email and your profiles (names, ages and saved rinks). Without signing in, everything stays on this device.</p>';
     }
     h += '<p class="small" style="margin-top:14px"><span class="muted">Sign-in is being tested, so only you can see it.</span> <button type="button" class="linkbtn" data-act="signinoff">Hide it on this device</button></p>';
     el.innerHTML = h;
@@ -267,6 +271,419 @@
     // Profiles stay on this device; they just stop being saved to the account.
     sb.auth.signOut().then(function () { acctMsg = ''; acctSent = ''; renderAcct(); });
   }
+
+  // ---------- Player profile: username, avatar, icebucks and a private photo ----------
+  var me = null, rewardsCfg = null, acctView = 'main', draft = null, draftTab = 'face', myPhotoUrl = null, profMsg = '';
+  var IB = '<svg class="ib" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="#bfe6ff" stroke="#3a8fd0" stroke-width="1.3"/><path d="M4.6 5.4 L7.6 4.3" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>';
+  function ibs(n) { return '<span class="ibs">' + IB + n + '</span>'; }
+  var REWARD_DEFAULTS = { welcome: 25, quick_report: 5, note: 10, first_at_rink: 5, photo_approved: 15, daily_cap: 60, flags_to_hide: 3 };
+  function rv(k) { return rewardsCfg && rewardsCfg[k] != null ? rewardsCfg[k] : (REWARD_DEFAULTS[k] || 0); }
+  function errText(err) { return (err && err.message) || 'Something went wrong. Try again.'; }
+  function warn(text) { return text ? '<p class="warn" role="status">' + esc(text) + '</p>' : ''; }
+  function loadMe() {
+    if (!sb || !user) return Promise.resolve();
+    if (!rewardsCfg) {
+      sb.from('rewards').select('action,value').then(function (res) {
+        if (res.error) return;
+        rewardsCfg = {}; res.data.forEach(function (r) { rewardsCfg[r.action] = r.value; }); refreshAcct();
+      });
+    }
+    loadMyPhoto();
+    return sb.rpc('my_player').then(function (res) {
+      if (res.error) profMsg = 'Couldn\u2019t load your profile (' + res.error.message + ').';
+      else { me = res.data; profMsg = ''; }
+      applySignin(); refreshAcct();
+    });
+  }
+  function setMe(data) { if (data) me = data; applySignin(); }
+  function owns(id) { var it = Avatar.ITEMS[id]; return !!it && (it.price === 0 || (!!me && me.owned.indexOf(id) !== -1)); }
+  function openProfileView(view) {
+    acctView = view || 'main';
+    if (acctView === 'avatar') { draft = Avatar.norm(me && me.avatar); draftTab = draftTab || 'face'; }
+    if (acctView === 'photo') loadMyPhoto();
+    profMsg = '';
+    if (acctOpen()) { renderAcct(); sheet.scrollTop = 0; } else openAccount();
+  }
+  function renderProfile(msg) {
+    if (acctView === 'avatar' && me && me.username) return renderAvatarEditor();
+    if (acctView === 'photo') return renderPhotoView();
+    var h = '<h2 id="sheet-title" style="margin:0 0 10px">Your profile</h2>' + msg + warn(profMsg);
+    if (!me) return h + '<p class="muted">Loading\u2026</p>';
+    h += '<div class="phead"><div class="pav">' + Avatar.svg(me.avatar, { label: 'Your avatar' }) + '</div><div>' +
+      (me.username ? '<div class="uname">' + esc(me.username) + '</div>' : '<div class="uname muted">No username yet</div>') +
+      '<div class="bal">' + ibs(me.icebucks) + ' icebucks</div></div>' +
+      (myPhotoUrl ? '<button type="button" class="pmini" data-act="pview" data-v="photo" aria-label="Your profile photo, only you can see it"><img src="' + esc(myPhotoUrl) + '" alt=""></button>' : '') + '</div>';
+    if (!me.username || acctView === 'name') {
+      h += '<form id="uform" class="panel" style="margin-top:12px"><label class="flabel" for="uname">' + (me.username ? 'New username' : 'Pick a username') + '</label>' +
+        '<input type="text" id="uname" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(me.username || '') + '" placeholder="For example: ShinnyKing19">' +
+        '<p class="muted small" style="margin:4px 0 0">3 to 20 letters or numbers; dots and underscores are OK. Others see it next to your rink reports, so keep it friendly.' +
+        (me.username ? '' : ' You get ' + rv('welcome') + ' icebucks to start.') + '</p>' +
+        '<div class="btnrow"><button type="submit" class="btn pri">Save username</button>' + (me.username ? '<button type="button" class="btn" data-act="pview" data-v="main">Cancel</button>' : '') + '</div></form>';
+    } else {
+      h += '<div class="btnrow"><button type="button" class="btn pri" data-act="pview" data-v="avatar">Change my look</button>' +
+        '<button type="button" class="btn" data-act="pview" data-v="name">Edit username</button>' +
+        '<button type="button" class="btn" data-act="pview" data-v="photo">Profile photo</button></div>';
+    }
+    if (me.admin) h += '<div class="btnrow"><button type="button" class="btn" data-act="review">Review reports and photos</button></div>';
+    h += '<h3 style="margin-top:18px">Earn icebucks</h3><ul class="earn">' +
+      '<li><span>Send a rink report</span>' + ibs('+' + rv('quick_report')) + '</li>' +
+      '<li><span>Add a note of 20 or more characters</span>' + ibs('+' + rv('note')) + '</li>' +
+      '<li><span>Your first report at a rink</span>' + ibs('+' + rv('first_at_rink')) + '</li>' +
+      '<li><span>Your photo gets approved</span>' + ibs('+' + rv('photo_approved')) + '</li></ul>' +
+      '<p class="muted small" style="margin:4px 0 0">Up to ' + rv('daily_cap') + ' icebucks a day from reports. Spend them on your look.</p>';
+    h += '<p class="small" style="margin-top:16px">Signed in as <b>' + esc(user.email || 'you') + '</b>. Your profiles and saved rinks are saved to your account.</p>' +
+      '<div class="btnrow"><button type="button" class="btn" data-act="signout">Sign out</button><button type="button" class="btn" data-act="closesheet">Close</button></div>';
+    return h;
+  }
+  function saveUsername() {
+    var input = document.getElementById('uname'), btn = document.querySelector('#uform button[type=submit]');
+    btn.disabled = true; btn.textContent = 'Saving\u2026';
+    sb.rpc('set_username', { p_name: input.value.trim() }).then(function (res) {
+      if (res.error) profMsg = res.error.message;
+      else { setMe(res.data); profMsg = ''; acctView = 'main'; }
+      renderAcct();
+    }, function (err) { profMsg = errText(err); renderAcct(); });
+  }
+
+  // Avatar editor
+  var AVTABS = [['face', 'Face'], ['hair', 'Hair'], ['head', 'Hats & helmets'], ['clothes', 'Clothes'], ['jersey', 'Jerseys'], ['item', 'Gear'], ['bg', 'Background']];
+  function needed(c) { return Avatar.SLOTS.map(function (s) { return c[s]; }).filter(function (id) { return !owns(id); }).map(function (id) { return Avatar.ITEMS[id]; }); }
+  function renderAvatarEditor() {
+    var c = Avatar.norm(draft), need = needed(c), cost = need.reduce(function (a, it) { return a + it.price; }, 0);
+    var h = '<div class="avtop"><div class="pav big" id="avprev">' + Avatar.svg(c, { label: 'Your new look' }) + '</div><div><h2 id="sheet-title" style="margin:0">Your look</h2>' +
+      '<div class="bal">' + ibs(me.icebucks) + ' icebucks</div></div></div>' + warn(profMsg);
+    h += '<div class="chips avtabs" role="group" aria-label="Part to change">' + AVTABS.map(function (t) {
+      return '<button type="button" class="chip" data-act="avtab" data-v="' + t[0] + '" aria-pressed="' + (draftTab === t[0]) + '">' + t[1] + '</button>';
+    }).join('') + '</div><div class="avpanel">' + avPanel(c) + '</div>';
+    h += '<div class="avbar">';
+    if (need.length) {
+      h += '<p class="small" style="margin:0 0 6px">Not yours yet: ' + need.map(function (it) { return esc(it.name) + ' (' + it.price + ')'; }).join(', ') + '</p>';
+      h += cost <= me.icebucks ? '<button type="button" class="btn pri" data-act="avsave">Buy for ' + ibs(cost) + ' and save</button>'
+        : '<button type="button" class="btn pri" disabled>You need ' + ibs(cost - me.icebucks) + ' more</button>';
+    } else {
+      h += '<button type="button" class="btn pri" data-act="avsave">Save my look</button>';
+    }
+    return h + '<button type="button" class="btn" data-act="pview" data-v="main">Cancel</button></div>';
+  }
+  function swatches(c, key, colors, label, names) {
+    return '<span class="flabel">' + label + '</span><div class="sw" role="group" aria-label="' + label + '">' + colors.map(function (col, i) {
+      var bg = Array.isArray(col) ? 'linear-gradient(135deg,' + col[0] + ' 0 50%,' + col[1] + ' 50% 100%)' : col;
+      return '<button type="button" class="swb" data-act="avset" data-k="' + key + '" data-v="' + i + '" aria-pressed="' + (c[key] === i) + '" aria-label="' +
+        esc(names ? names[i] : label + ' ' + (i + 1)) + '" style="background:' + bg + '"></button>';
+    }).join('') + '</div>';
+  }
+  function grid(c, slot, label, keep) {
+    var items = Avatar.LIST.filter(function (it) { return it.slot === slot && (!keep || keep(it)); });
+    return '<span class="flabel">' + label + '</span><div class="avgrid">' + items.map(function (it) {
+      var p = {}; Object.keys(c).forEach(function (k) { p[k] = c[k]; });
+      p[slot] = it.id;
+      if (slot === 'patch' && !Avatar.isJersey(p.body)) p.body = 'body-jersey';
+      var tag = it.price === 0 ? 'Free' : (owns(it.id) ? 'Yours' : ibs(it.price));
+      return '<button type="button" class="avopt" data-act="avset" data-k="' + slot + '" data-v="' + it.id + '" aria-pressed="' + (c[slot] === it.id) + '">' +
+        Avatar.svg(p) + '<span class="avn">' + esc(it.name) + '</span><span class="avp' + (owns(it.id) ? ' own' : '') + '">' + tag + '</span></button>';
+    }).join('') + '</div>';
+  }
+  function avPanel(c) {
+    switch (draftTab) {
+      case 'hair': return swatches(c, 'hairColor', Avatar.HAIR, 'Hair colour') + grid(c, 'hair', 'Style');
+      case 'head': return grid(c, 'head', 'Hats and helmets');
+      case 'clothes': return swatches(c, 'color', Avatar.CLOTH, 'Colour') + grid(c, 'body', 'Clothes', function (it) { return !Avatar.isJersey(it.id); });
+      case 'jersey': return grid(c, 'body', 'Jersey style', function (it) { return Avatar.isJersey(it.id); }) +
+        swatches(c, 'jersey', Avatar.JERSEY.map(function (j) { return j.c; }), 'Jersey colours (also colour your helmet)', Avatar.JERSEY.map(function (j) { return j.name; })) +
+        '<label class="flabel" for="avnum">Number</label><input type="text" id="avnum" inputmode="numeric" maxlength="2" value="' + esc(c.number) + '" placeholder="00" style="max-width:6rem">' +
+        grid(c, 'patch', 'Letter');
+      case 'item': return grid(c, 'item', 'Gear and items');
+      case 'bg': return swatches(c, 'bg', Avatar.BG, 'Background');
+    }
+    return swatches(c, 'skin', Avatar.SKIN, 'Skin tone') + grid(c, 'eyes', 'Eyes') + grid(c, 'mouth', 'Mouth') + grid(c, 'extra', 'Features');
+  }
+  function avRedraw() { var st = sheet.scrollTop; renderAcct(); sheet.scrollTop = st; }
+  function saveLook() {
+    var c = Avatar.norm(draft), need = needed(c), btn = document.querySelector('[data-act="avsave"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving\u2026'; }
+    need.reduce(function (p, it) {
+      return p.then(function () { return sb.rpc('buy_item', { p_item: it.id }).then(function (res) { if (res.error) throw res.error; setMe(res.data); }); });
+    }, Promise.resolve()).then(function () {
+      return sb.rpc('set_avatar', { p_avatar: c });
+    }).then(function (res) {
+      if (res.error) throw res.error;
+      setMe(res.data); acctView = 'main'; profMsg = ''; renderAcct(); sheet.scrollTop = 0;
+    }).catch(function (err) { profMsg = errText(err); avRedraw(); });
+  }
+
+  // Private profile photo
+  function loadMyPhoto(changed) {
+    if (!sb || !user) return;
+    var had = !!myPhotoUrl;
+    sb.storage.from('profile-photos').createSignedUrl(user.id + '/me.jpg', 3600).then(function (res) {
+      myPhotoUrl = res.error || !res.data ? null : res.data.signedUrl;
+      if (changed || had !== !!myPhotoUrl) refreshAcct();
+    }, function () {});
+  }
+  function renderPhotoView() {
+    return '<h2 id="sheet-title" style="margin:0 0 4px">Profile photo</h2>' +
+      '<p class="muted small" style="margin:0 0 12px">Only you can see this photo. Everyone else sees your avatar.</p>' + warn(profMsg) +
+      '<div class="myphoto">' + (myPhotoUrl ? '<img src="' + esc(myPhotoUrl) + '" alt="Your profile photo">' : '<span class="muted small">No photo yet</span>') + '</div>' +
+      '<div class="btnrow"><label class="btn pri"><input type="file" accept="image/*" id="pphoto" hidden>' + (myPhotoUrl ? 'Change photo' : 'Choose a photo') + '</label>' +
+      (myPhotoUrl ? '<button type="button" class="btn" data-act="photodel">Remove</button>' : '') +
+      '<button type="button" class="btn" data-act="pview" data-v="main">Back</button></div>';
+  }
+  // Shrinks a photo and saves it as a new JPEG, which also drops hidden details such as where it was taken.
+  function shrinkPhoto(file, max, square) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth, h = img.naturalHeight, sx = 0, sy = 0, sw = w, sh = h;
+        if (square) { var m = Math.min(w, h); sx = (w - m) / 2; sy = (h - m) / 2; sw = sh = m; }
+        var k = Math.min(1, max / Math.max(sw, sh)), cv = document.createElement('canvas');
+        cv.width = Math.round(sw * k); cv.height = Math.round(sh * k);
+        cv.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+        URL.revokeObjectURL(url);
+        cv.toBlob(function (b) { if (b) resolve(b); else reject(new Error('That photo couldn\u2019t be read.')); }, 'image/jpeg', 0.85);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('That photo couldn\u2019t be read. Try a JPEG or PNG.')); };
+      img.src = url;
+    });
+  }
+  function uploadMyPhoto(file) {
+    profMsg = 'Uploading\u2026'; renderAcct();
+    shrinkPhoto(file, 512, true).then(function (blob) {
+      return sb.storage.from('profile-photos').upload(user.id + '/me.jpg', blob, { upsert: true, contentType: 'image/jpeg' });
+    }).then(function (res) {
+      if (res.error) throw res.error;
+      profMsg = ''; loadMyPhoto(true);
+    }).catch(function (err) { profMsg = errText(err); renderAcct(); });
+  }
+  function deleteMyPhoto() {
+    sb.storage.from('profile-photos').remove([user.id + '/me.jpg']).then(function (res) {
+      if (res.error) { profMsg = errText(res.error); } else { myPhotoUrl = null; profMsg = ''; }
+      renderAcct();
+    });
+  }
+
+  // ---------- Rink reports ----------
+  var ICE = { great: 'Great', ok: 'OK', rough: 'Rough', slushy: 'Slushy' };
+  var CROWD = { quiet: 'Quiet', busy: 'Busy', packed: 'Packed' };
+  var OPEN = { open: 'Open', closed: 'Closed' };
+  var repCache = {}, repDraft = null;
+  function ago(iso) {
+    var m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+    if (m < 1) return 'just now';
+    if (m < 60) return m + ' min ago';
+    var h = Math.round(m / 60);
+    if (h < 24) return h + ' h ago';
+    var d = Math.round(h / 24);
+    return d === 1 ? 'yesterday' : d + ' days ago';
+  }
+  function reportTags(r) {
+    var t = [];
+    if (r.ice) t.push('Ice: ' + ICE[r.ice]);
+    if (r.crowd) t.push(CROWD[r.crowd]);
+    if (r.open_status) t.push(OPEN[r.open_status]);
+    return t;
+  }
+  function reportsBlock(id) {
+    setTimeout(function () { loadReports(id); }, 0);
+    return '<section class="reps" id="reps" data-rink="' + esc(id) + '"><div class="rephead"><h2>Rink reports</h2>' +
+      '<button type="button" class="btn pri small" data-act="report" data-id="' + esc(id) + '">Report this rink</button></div>' +
+      '<div id="replist"><p class="muted small">Loading reports\u2026</p></div></section>';
+  }
+  function loadReports(id, force) {
+    var c = repCache[id];
+    if (c && !force && Date.now() - c.at < 60000) { drawReports(id); return; }
+    var ready = sb ? Promise.resolve() : startAuth();
+    ready.then(function () {
+      var since = new Date(Date.now() - 7 * 86400000).toISOString();
+      return sb.from('reports').select('id,user_id,ice,crowd,open_status,note,photo_path,photo_status,hidden,created_at,players(username,avatar)')
+        .eq('rink_id', id).gte('created_at', since).order('created_at', { ascending: false }).limit(30);
+    }).then(function (res) {
+      if (res.error) throw res.error;
+      var entry = { at: Date.now(), list: res.data, urls: {} };
+      repCache[id] = entry;
+      var paths = res.data.filter(function (r) { return r.photo_path && (r.photo_status === 'approved' || (user && r.user_id === user.id && r.photo_status === 'pending')); })
+        .map(function (r) { return r.photo_path; });
+      if (!paths.length) return;
+      return sb.storage.from('report-photos').createSignedUrls(paths, 3600).then(function (s) {
+        (s.data || []).forEach(function (x) { if (x.signedUrl) entry.urls[x.path] = x.signedUrl; });
+      });
+    }).then(function () { drawReports(id); }, function (err) {
+      var el = document.getElementById('replist');
+      if (el) el.innerHTML = '<p class="muted small">Reports couldn\u2019t load: ' + esc(errText(err)) + '</p>';
+    });
+  }
+  function drawReports(id) {
+    var el = document.getElementById('replist'), box = document.getElementById('reps'), c = repCache[id];
+    if (!el || !box || box.dataset.rink !== id || !c) return;
+    if (!c.list.length) { el.innerHTML = '<p class="muted small">No reports this week. Be the first: it earns icebucks.</p>'; return; }
+    var row = function (r) { return repRow(r, c.urls); };
+    var first = c.list.slice(0, 3), rest = c.list.slice(3);
+    el.innerHTML = '<div class="list">' + first.map(row).join('') + '</div>' +
+      (rest.length ? '<details class="more"><summary>Older reports (' + rest.length + ')</summary><div class="list">' + rest.map(row).join('') + '</div></details>' : '');
+  }
+  function repRow(r, urls) {
+    var p = r.players || {}, mine = !!user && r.user_id === user.id, url = r.photo_path && urls[r.photo_path];
+    var tags = reportTags(r).map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; });
+    if (mine && r.hidden) tags.push('<span class="tag wn">Hidden after flags</span>');
+    if (mine && r.photo_status === 'pending') tags.push('<span class="tag wn">Photo waiting for approval</span>');
+    if (mine && r.photo_status === 'rejected') tags.push('<span class="tag wn">Photo not approved</span>');
+    return '<div class="rep"><div class="repav">' + Avatar.svg(p.avatar) + '</div><div class="repbody">' +
+      '<div class="repby"><b>' + esc(p.username || 'Skater') + '</b> <span class="muted small">' + ago(r.created_at) + '</span></div>' +
+      (tags.length ? '<div class="tg">' + tags.join('') + '</div>' : '') +
+      (r.note ? '<p class="repnote">' + esc(r.note) + '</p>' : '') +
+      (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener"><img class="rphoto" src="' + esc(url) + '" alt="Photo from this report" loading="lazy"></a>' : '') +
+      '<div class="repact">' + (mine ? '<button type="button" class="linkbtn" data-act="repdel" data-id="' + r.id + '">Delete</button>'
+        : '<button type="button" class="linkbtn mutedbtn" data-act="flag" data-id="' + r.id + '">Flag</button>') + '</div></div></div>';
+  }
+  // Listens on the file picker itself, so a photo chosen while the screen redraws isn't lost.
+  function bindFile(id, fn) {
+    var input = document.getElementById(id);
+    if (input) input.addEventListener('change', function () { if (input.files && input.files[0]) fn(input.files[0]); });
+  }
+  function openReportForm(id) {
+    var go = function () {
+      if (!user) { profMsg = ''; openAccount(); return; }
+      if (!me) { loadMe().then(function () { if (me) go(); }); return; }
+      if (!me.username) { acctView = 'main'; profMsg = 'Pick a username first. Then you can send rink reports and earn icebucks.'; openAccount(); return; }
+      repDraft = { rink: id, ice: null, crowd: null, open: null, note: '', photo: null, photoUrl: null, more: false, sent: null, busy: false, err: '' };
+      document.getElementById('sheet-body').innerHTML = '<div id="repform"></div>';
+      if (!sheet.open) { if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', ''); }
+      drawReportForm();
+    };
+    if (!sb) startAuth().then(go, function () { openAccount(); }); else go();
+  }
+  function estimate() { return rv('quick_report') + (repDraft.note.trim().length >= 20 ? rv('note') : 0); }
+  function noteHint() {
+    var n = repDraft.note.trim().length;
+    return n >= 20 ? 'Nice: this note earns ' + rv('note') + ' more icebucks.' : 'Write 20 or more characters for ' + rv('note') + ' more icebucks.';
+  }
+  function tagGroup(key, label, opts) {
+    return '<span class="flabel">' + label + '</span><div class="chips repg" role="group" aria-label="' + label + '">' + Object.keys(opts).map(function (k) {
+      return '<button type="button" class="chip" data-act="reptag" data-k="' + key + '" data-v="' + k + '" aria-pressed="' + (repDraft[key] === k) + '">' + opts[k] + '</button>';
+    }).join('') + '</div>';
+  }
+  function drawReportForm() {
+    var d = repDraft, r = rinks[d.rink], el = document.getElementById('repform');
+    if (!el) return;
+    if (d.sent) {
+      var s = d.sent;
+      el.innerHTML = '<h2 id="sheet-title" style="margin:0 0 8px">Thanks for the report!</h2>' +
+        (s.earned > 0 ? '<p class="earned">' + ibs('+' + s.earned) + ' icebucks</p>' : '<p>You\u2019ve earned the most icebucks for today, but your report still helps other skaters.</p>') +
+        (s.photo_pending ? '<p class="muted small">Your photo shows once it\u2019s approved. You\u2019ll get ' + rv('photo_approved') + ' more icebucks then.</p>' : '') +
+        '<p class="small">You have ' + ibs(me.icebucks) + ' icebucks.</p>' +
+        '<div class="btnrow"><button type="button" class="btn pri" data-act="pview" data-v="avatar">Spend icebucks</button><button type="button" class="btn" data-act="closesheet">Done</button></div>';
+      return;
+    }
+    el.innerHTML = '<h2 id="sheet-title" style="margin:0">Rink report</h2><p class="muted small" style="margin:2px 0 12px">' + esc(r ? r.name : '') + '. Tap what you see, then send.</p>' + warn(d.err) +
+      tagGroup('ice', 'Ice', ICE) + tagGroup('crowd', 'How busy', CROWD) + tagGroup('open', 'Is it open?', OPEN) +
+      '<details class="more" id="repmore"' + (d.more || d.note || d.photo ? ' open' : '') + '><summary>Add a note or photo for more icebucks</summary>' +
+      '<label class="flabel" for="repnote" style="margin-top:8px">Note</label><textarea id="repnote" maxlength="500" placeholder="For example: Nets are out and the ice was just flooded">' + esc(d.note) + '</textarea>' +
+      '<p class="muted small" id="rephint" style="margin:4px 0 12px">' + noteHint() + '</p>' +
+      '<span class="flabel">Photo</span>' +
+      (d.photoUrl ? '<div class="rphotoprev"><img src="' + d.photoUrl + '" alt="Your photo"><button type="button" class="btn small" data-act="repphotodel">Remove photo</button></div>'
+        : '<label class="btn small"><input type="file" accept="image/*" id="repphoto" hidden>Add a photo</label>') +
+      '<p class="muted small" style="margin:6px 0 0">Photos show once they\u2019re approved (+' + rv('photo_approved') + ' icebucks). Show the rink, not people: no faces of people you don\u2019t know.</p></details>' +
+      '<div class="btnrow"><button type="button" class="btn pri" id="repsend" data-act="repsend"' + (d.busy ? ' disabled' : '') + '>' +
+      (d.busy ? 'Sending\u2026' : 'Send report ' + ibs('+' + estimate())) + '</button><button type="button" class="btn" data-act="closesheet">Cancel</button></div>';
+    var more = document.getElementById('repmore');
+    more.addEventListener('toggle', function () { d.more = more.open; });
+    bindFile('repphoto', function (f) {
+      shrinkPhoto(f, 1280, false).then(function (blob) {
+        d.photo = blob; d.photoUrl = URL.createObjectURL(blob); d.more = true; d.err = ''; drawReportForm();
+      }, function (err) { d.err = errText(err); drawReportForm(); });
+    });
+  }
+  function sendReport() {
+    var d = repDraft, path = null;
+    if (!d.ice && !d.crowd && !d.open && !d.note.trim() && !d.photo) { d.err = 'Pick at least one thing to report.'; drawReportForm(); return; }
+    d.busy = true; d.err = ''; drawReportForm();
+    var upload = Promise.resolve();
+    if (d.photo) {
+      path = user.id + '/' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + '.jpg';
+      upload = sb.storage.from('report-photos').upload(path, d.photo, { contentType: 'image/jpeg' }).then(function (res) { if (res.error) throw res.error; });
+    }
+    upload.then(function () {
+      return sb.rpc('submit_report', { p_rink: d.rink, p_ice: d.ice, p_crowd: d.crowd, p_open: d.open, p_note: d.note.trim() || null, p_photo: path });
+    }).then(function (res) {
+      if (res.error) { if (path) sb.storage.from('report-photos').remove([path]); throw res.error; }
+      d.sent = res.data; d.busy = false; setMe(res.data.player);
+      delete repCache[d.rink];
+      drawReportForm();
+      if (document.getElementById('reps')) loadReports(d.rink, true);
+    }).catch(function (err) { d.busy = false; d.err = errText(err); drawReportForm(); });
+  }
+  function flagReport(btn) {
+    if (!user) { openAccount(); return; }
+    if (!confirm('Flag this report as rude or inappropriate? Reports flagged by a few people are hidden until they\u2019re checked.')) return;
+    sb.rpc('flag_report', { p_id: +btn.dataset.id }).then(function (res) {
+      btn.outerHTML = '<span class="muted small">' + (res.error ? esc(res.error.message) : 'Flagged. Thanks for letting us know.') + '</span>';
+    });
+  }
+  function deleteReport(btn) {
+    if (!confirm('Delete your report?')) return;
+    var id = +btn.dataset.id, rink = (document.getElementById('reps') || {}).dataset;
+    var r = null;
+    Object.keys(repCache).forEach(function (k) { repCache[k].list.forEach(function (x) { if (x.id === id) r = x; }); });
+    sb.rpc('delete_my_report', { p_id: id }).then(function (res) {
+      if (res.error) { alert(res.error.message); return; }
+      if (r && r.photo_path) sb.storage.from('report-photos').remove([r.photo_path]);
+      if (rink) loadReports(rink.rink, true);
+    });
+  }
+
+  // ---------- Review queue (app owner only) ----------
+  var reviewList = [], reviewUrls = {};
+  function openReview() {
+    document.getElementById('sheet-body').innerHTML = '<div id="review"><h2 id="sheet-title">Review</h2><p class="muted">Loading\u2026</p></div>';
+    if (!sheet.open) { if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', ''); }
+    sb.rpc('review_queue').then(function (res) {
+      if (res.error) throw res.error;
+      reviewList = res.data || [];
+      var paths = reviewList.filter(function (r) { return r.photo_path && r.photo_status === 'pending'; }).map(function (r) { return r.photo_path; });
+      if (!paths.length) return;
+      return sb.storage.from('report-photos').createSignedUrls(paths, 3600).then(function (s) {
+        (s.data || []).forEach(function (x) { if (x.signedUrl) reviewUrls[x.path] = x.signedUrl; });
+      });
+    }).then(drawReview, function (err) {
+      document.getElementById('review').innerHTML = '<h2 id="sheet-title">Review</h2>' + warn(errText(err));
+    });
+  }
+  function drawReview() {
+    var el = document.getElementById('review');
+    if (!el) return;
+    var h = '<h2 id="sheet-title" style="margin:0 0 4px">Review reports and photos</h2>' +
+      '<p class="muted small" style="margin:0 0 12px">Photos stay hidden until you approve them. Reports flagged by ' + rv('flags_to_hide') + ' people are hidden until you choose.</p>';
+    if (!reviewList.length) h += '<p>All caught up. Nothing to review.</p>';
+    reviewList.forEach(function (r) {
+      var rk = rinks[r.rink_id], url = reviewUrls[r.photo_path];
+      var flagged = r.flags > 0 && !r.reviewed;
+      h += '<div class="panel rvitem"><div class="repby"><b>' + esc(r.username) + '</b> <span class="muted small">' + ago(r.created_at) + ' at ' + esc(rk ? rk.name : r.rink_id) + '</span></div>' +
+        '<div class="tg">' + reportTags(r).map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('') +
+        (flagged ? '<span class="tag wn">' + (r.hidden ? 'Hidden after ' : 'Flagged by ') + r.flags + (r.flags === 1 ? ' person' : ' people') + '</span>' : '') + '</div>' +
+        (r.note ? '<p class="repnote">' + esc(r.note) + '</p>' : '') +
+        (r.photo_status === 'pending' ? (url ? '<img class="rphoto big" src="' + esc(url) + '" alt="Photo waiting for approval">' : '<p class="muted small">Photo couldn\u2019t load.</p>') +
+          '<div class="btnrow"><button type="button" class="btn pri small" data-act="rvphoto" data-id="' + r.id + '" data-v="1">Approve photo</button>' +
+          '<button type="button" class="btn small" data-act="rvphoto" data-id="' + r.id + '" data-v="0">Reject photo</button></div>' : '') +
+        (flagged ? '<div class="btnrow"><button type="button" class="btn small" data-act="rvmod" data-id="' + r.id + '" data-v="0">Keep report</button>' +
+          '<button type="button" class="btn small" data-act="rvmod" data-id="' + r.id + '" data-v="1">Hide report</button></div>' : '') + '</div>';
+    });
+    el.innerHTML = h + '<div class="btnrow"><button type="button" class="btn" data-act="pview" data-v="main">Back to profile</button></div>';
+  }
+  function reviewAct(btn, kind) {
+    var id = +btn.dataset.id, yes = btn.dataset.v === '1', r = reviewList.filter(function (x) { return x.id === id; })[0];
+    btn.disabled = true;
+    var call = kind === 'photo' ? sb.rpc('review_photo', { p_id: id, p_approve: yes }) : sb.rpc('moderate_report', { p_id: id, p_hide: yes });
+    call.then(function (res) {
+      if (res.error) { alert(res.error.message); btn.disabled = false; return; }
+      if (kind === 'photo' && !yes && r && r.photo_path) sb.storage.from('report-photos').remove([r.photo_path]);
+      if (r) {
+        if (kind === 'photo') r.photo_status = yes ? 'approved' : 'rejected'; else r.reviewed = true;
+        if (r.photo_status !== 'pending' && !(r.flags > 0 && !r.reviewed)) reviewList = reviewList.filter(function (x) { return x !== r; });
+      }
+      repCache = {};
+      drawReview();
+    });
+  }
+
   if (signinOn && SB_URL && SB_KEY) startAuth().catch(function () {});
 
   // ---------- Change this app (owner only) ----------
@@ -567,6 +984,7 @@
       (r.type !== 'indoor' ? '<a class="btn small" href="' + STATUS_URL + '" target="_blank" rel="noopener">Outdoor rink closures</a>' : '') +
       '<button type="button" class="btn small" data-act="share" data-id="' + esc(r.id) + '">Share</button></div>' +
       (r.ttc ? '<p class="muted small">TTC: ' + esc(r.ttc) + '</p>' : '') +
+      (signinOn && SB_URL ? reportsBlock(id) + '<h2 class="schedh">Schedule</h2>' : '') +
       dayStrip(day, t.date, 'rinkday');
     var list = (byDate[day] || []).filter(function (s) { return s.r.id === id; });
     h += '<h2>' + esc(dayName(day, t.date)) + '</h2>' +
@@ -591,6 +1009,7 @@
       '<p style="margin:14px 0 0"><a href="#rink-' + encodeURIComponent(r.id) + '" data-act="closesheet"><b>' + esc(r.name) + '</b></a><br><span class="muted">' + esc(r.address || '') + (distOf(r) != null ? ', ' + fmtKm(distOf(r)) + ' away' : '') + '</span></p>' +
       '<div class="btnrow"><a class="btn pri" href="' + directions(r) + '" target="_blank" rel="noopener">Directions</a>' +
       '<a class="btn" href="' + cityPage(r) + '" target="_blank" rel="noopener">City page</a>' +
+      (signinOn && SB_URL ? '<button type="button" class="btn" data-act="report" data-id="' + esc(r.id) + '">Report rink</button>' : '') +
       '<button type="button" class="btn" data-act="closesheet">Close</button></div>';
     if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', '');
   }
@@ -747,7 +1166,24 @@
       case 'padd': openProfile(true); return;
       case 'pedit': openProfile(false); return;
       case 'pdel': deleteProfile(); return;
-      case 'account': openAccount(); return;
+      case 'account': acctView = 'main'; profMsg = ''; openAccount(); return;
+      case 'pview': openProfileView(b.dataset.v); return;
+      case 'avtab': draftTab = b.dataset.v; avRedraw(); return;
+      case 'avset':
+        draft[b.dataset.k] = /^(bg|skin|hairColor|color|jersey)$/.test(b.dataset.k) ? +b.dataset.v : b.dataset.v;
+        if (b.dataset.k === 'patch' && b.dataset.v !== 'patch-none' && !Avatar.isJersey(draft.body)) draft.body = 'body-jersey';
+        avRedraw(); return;
+      case 'avsave': saveLook(); return;
+      case 'photodel': if (confirm('Remove your profile photo?')) deleteMyPhoto(); return;
+      case 'review': openReview(); return;
+      case 'rvphoto': reviewAct(b, 'photo'); return;
+      case 'rvmod': reviewAct(b, 'mod'); return;
+      case 'report': openReportForm(b.dataset.id); return;
+      case 'reptag': repDraft[b.dataset.k] = repDraft[b.dataset.k] === b.dataset.v ? null : b.dataset.v; repDraft.err = ''; drawReportForm(); return;
+      case 'repsend': sendReport(); return;
+      case 'repphotodel': repDraft.photo = null; if (repDraft.photoUrl) URL.revokeObjectURL(repDraft.photoUrl); repDraft.photoUrl = null; drawReportForm(); return;
+      case 'flag': flagReport(b); return;
+      case 'repdel': deleteReport(b); return;
       case 'google': if (sb) signInGoogle(); return;
       case 'signout': if (sb) signOut(); return;
       case 'acctretry': acctSent = ''; acctMsg = ''; renderAcct(); return;
@@ -764,8 +1200,23 @@
   document.addEventListener('submit', function (e) {
     if (e.target.id === 'pform') { e.preventDefault(); saveProfileForm(e.target); }
     if (e.target.id === 'aform') { e.preventDefault(); if (sb) signInEmail(); }
+    if (e.target.id === 'uform') { e.preventDefault(); if (sb) saveUsername(); }
   });
   document.addEventListener('input', function (e) {
+    if (e.target.id === 'avnum') {
+      e.target.value = e.target.value.replace(/[^0-9]/g, '').slice(0, 2);
+      draft.number = e.target.value;
+      var pv = document.getElementById('avprev');
+      if (pv) pv.innerHTML = Avatar.svg(draft, { label: 'Your new look' });
+      return;
+    }
+    if (e.target.id === 'repnote') {
+      repDraft.note = e.target.value;
+      var hint = document.getElementById('rephint'), send = document.getElementById('repsend');
+      if (hint) hint.textContent = noteHint();
+      if (send && !repDraft.busy) send.innerHTML = 'Send report ' + ibs('+' + estimate());
+      return;
+    }
     if (e.target.id === 'q') { F.q = e.target.value; findLimit = 60; renderResults(); }
   });
   function share(r) {
