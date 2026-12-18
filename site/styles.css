@@ -99,10 +99,21 @@ h3 { font-size: 1.2rem; }
 .dot.out { background: var(--out); } .dot.in { background: var(--in); }
 .ownerbtn { margin-left: auto; align-self: center; }
 textarea { min-height: 120px; resize: vertical; }
-input[type="search"], select, textarea {
+input[type="search"], input[type="text"], input[type="number"], select, textarea {
   width: 100%; font: inherit; color: var(--tx); background: var(--card);
   border: 1px solid var(--ln); border-radius: 8px; padding: 11px 12px;
 }
+
+/* Profiles */
+.profiles { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 10px 0 6px; }
+.pchip { display: inline-flex; align-items: center; gap: 7px; padding-left: 4px; }
+.av {
+  width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center;
+  background: var(--chip); color: var(--tx); font: 700 .85rem/1 var(--display);
+}
+.chip[aria-pressed="true"] .av { background: var(--acx); color: var(--ac); }
+.padd { border-style: dashed; background: none; color: var(--mu); }
+.linkbtn { border: 0; background: none; color: var(--ac); font-weight: 600; font-size: .9rem; cursor: pointer; padding: 6px 4px; }
 
 /* Day strip: native horizontal scroller */
 .days {
