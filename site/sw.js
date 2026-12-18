@@ -1,5 +1,5 @@
 // Network first, so schedules are always fresh online; the last copy is used offline.
-const CACHE = 'rink-report-v2';
+const CACHE = 'rink-report-v3';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'data/rinks.json', 'data/sessions.json', 'icons/icon-192.png'];
 
@@ -18,8 +18,9 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  // Always ask the server whether a file changed (a quick check), so new versions show up straight away.
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request.url, { cache: 'no-cache', credentials: 'same-origin' })
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();
