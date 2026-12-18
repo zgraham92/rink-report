@@ -7,6 +7,7 @@
   var TIME = { any: 'Any time', morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening' };
   var DIST = [0, 2, 5, 10];
   var STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>';
+  var REPO = 'zgraham92/rink-report';
   var STATUS_URL = 'https://www.toronto.ca/explore-enjoy/recreation/outdoor-rinks-listings/';
   var LICENCE_URL = 'https://open.toronto.ca/open-data-licence/';
 
@@ -89,6 +90,33 @@
   var loc = null, locMsg = '';
   var mineDay = null, rinkDay = {}, findLimit = 60;
   var map = null, layer = null, meMarker = null;
+  var owner = store.get('rr:owner', false);
+  var ownerBtn = document.querySelector('.ownerbtn');
+  function applyOwner() { if (ownerBtn) ownerBtn.hidden = !owner; }
+  applyOwner();
+
+  // ---------- Change this app (owner only) ----------
+  // Opens Claude Code with this project selected and the request filled in.
+  // Only the owner's Claude account can change the repository, so this is safe on a public site.
+  function claudeLink(text) {
+    var where = (location.hash.replace(/^#/, '') || 'mine');
+    var q = text.trim() ? 'Change to the Rink Report app (seen on the "' + where + '" screen): ' + text.trim() : '';
+    return 'https://claude.ai/code/new?repo=' + REPO + (q ? '&q=' + encodeURIComponent(q) : '');
+  }
+  function openOwner() {
+    document.getElementById('sheet-body').innerHTML =
+      '<h2 id="sheet-title" style="margin:0 0 6px">Change this app</h2>' +
+      '<p class="muted small" style="margin:0 0 10px">Describe what you want changed. This opens Claude Code with the rink-report project selected. Check the request there and send it. The site updates a few minutes after Claude saves the change.</p>' +
+      '<label class="flabel" for="ochange">What should change?</label>' +
+      '<textarea id="ochange" placeholder="For example: show the rink\u2019s distance in big type on the map popup"></textarea>' +
+      '<div class="btnrow"><a class="btn pri" id="ogo" href="' + claudeLink('') + '" target="_blank" rel="noopener">Open in Claude</a>' +
+      '<button type="button" class="btn" data-act="closesheet">Close</button></div>' +
+      '<p class="small" style="margin-top:14px"><button type="button" class="btn small" data-act="owneroff">Hide this button on this device</button></p>';
+    if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', '');
+    var t = document.getElementById('ochange');
+    t.addEventListener('input', function () { document.getElementById('ogo').href = claudeLink(t.value); });
+    t.focus();
+  }
 
   function saveFilters() { store.set('rr:filters', { kinds: F.kinds, setting: F.setting, time: F.time, dist: F.dist, sort: F.sort, mode: F.mode }); }
   function isFav(id) { return favs.indexOf(id) !== -1; }
@@ -398,6 +426,11 @@
   // ---------- routing ----------
   function route() {
     var hash = location.hash.replace(/^#/, '') || 'mine';
+    if (hash === 'owner') {
+      // Visiting #owner once shows the "Change app" button on this device.
+      owner = true; store.set('rr:owner', true); applyOwner();
+      history.replaceState(null, '', '#mine'); hash = 'mine';
+    }
     var tab = hash.indexOf('rink-') === 0 ? 'find' : hash;
     if (['mine', 'find', 'map'].indexOf(tab) === -1) tab = 'mine';
     document.querySelectorAll('.tabs a').forEach(function (a) {
@@ -461,6 +494,8 @@
       case 'locate': locate(location.hash === '#find' ? renderFind : null); return;
       case 'mapset': F.setting = b.dataset.v; saveFilters(); press('mapset', F.setting); drawMarkers(); return;
       case 'share': share(rinks[b.dataset.id]); return;
+      case 'owner': openOwner(); return;
+      case 'owneroff': owner = false; store.set('rr:owner', false); applyOwner(); closeSheet(); return;
     }
   });
   function refreshFilterCount() {

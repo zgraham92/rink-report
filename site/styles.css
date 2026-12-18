@@ -97,7 +97,9 @@ h3 { font-size: 1.2rem; }
 .seg button[aria-pressed="true"] { background: var(--ac); color: var(--acx); }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .dot.out { background: var(--out); } .dot.in { background: var(--in); }
-input[type="search"], select {
+.ownerbtn { margin-left: auto; align-self: center; }
+textarea { min-height: 120px; resize: vertical; }
+input[type="search"], select, textarea {
   width: 100%; font: inherit; color: var(--tx); background: var(--card);
   border: 1px solid var(--ln); border-radius: 8px; padding: 11px 12px;
 }
