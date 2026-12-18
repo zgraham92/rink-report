@@ -1,6 +1,6 @@
 // Network first, so schedules are always fresh online; the last copy is used offline.
-const CACHE = 'rink-report-v6';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
+const CACHE = 'rink-report-v7';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'avatar.js', 'manifest.webmanifest',
   'data/rinks.json', 'data/sessions.json', 'icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
