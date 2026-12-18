@@ -97,9 +97,13 @@ h3 { font-size: 1.2rem; }
 .seg button[aria-pressed="true"] { background: var(--ac); color: var(--acx); }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .dot.out { background: var(--out); } .dot.in { background: var(--in); }
-.ownerbtn { margin-left: auto; align-self: center; }
+.ownerbtn, .acctbtn { margin-left: auto; align-self: center; }
+.acctbtn:not([hidden]) + .ownerbtn { margin-left: 0; }
+.gbtn { width: 100%; gap: 10px; }
+.or { display: flex; align-items: center; gap: 10px; color: var(--mu); font-size: .85rem; margin: 14px 0; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--ln); }
 textarea { min-height: 120px; resize: vertical; }
-input[type="search"], input[type="text"], input[type="number"], select, textarea {
+input[type="search"], input[type="text"], input[type="email"], input[type="number"], select, textarea {
   width: 100%; font: inherit; color: var(--tx); background: var(--card);
   border: 1px solid var(--ln); border-radius: 8px; padding: 11px 12px;
 }

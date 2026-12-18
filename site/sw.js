@@ -1,5 +1,5 @@
 // Network first, so schedules are always fresh online; the last copy is used offline.
-const CACHE = 'rink-report-v4';
+const CACHE = 'rink-report-v5';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'data/rinks.json', 'data/sessions.json', 'icons/icon-192.png'];
 
