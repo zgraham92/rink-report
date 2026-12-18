@@ -1,0 +1,529 @@
+/* Rink Report: Toronto drop-in skating schedules. Plain JavaScript, no build step. */
+(function () {
+  'use strict';
+
+  var KIND = { shinny: 'Shinny & pick-up', leisure: 'Leisure skate', figure: 'Figure skating', ringette: 'Ringette' };
+  var TYPE = { outdoor: 'Outdoor', indoor: 'Indoor arena', both: 'Indoor and outdoor' };
+  var TIME = { any: 'Any time', morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening' };
+  var DIST = [0, 2, 5, 10];
+  var STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>';
+  var STATUS_URL = 'https://www.toronto.ca/explore-enjoy/recreation/outdoor-rinks-listings/';
+  var LICENCE_URL = 'https://open.toronto.ca/open-data-licence/';
+
+  var view = document.getElementById('view');
+  var mapwrap = document.getElementById('mapwrap');
+  var sheet = document.getElementById('sheet');
+
+  // ---------- small helpers ----------
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  var store = {
+    get: function (k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
+  };
+  function now() {
+    var p = {};
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }).formatToParts(new Date()).forEach(function (x) { p[x.type] = x.value; });
+    return { date: p.year + '-' + p.month + '-' + p.day, min: (+p.hour % 24) * 60 + (+p.minute) };
+  }
+  function toMin(t) { return +t.slice(0, 2) * 60 + +t.slice(3, 5); }
+  function fmtTime(t, noAp) {
+    var h = +t.slice(0, 2), m = t.slice(3, 5), ap = h < 12 ? 'AM' : 'PM';
+    h = h % 12 || 12;
+    return (m === '00' ? String(h) : h + ':' + m) + (noAp ? '' : ' ' + ap);
+  }
+  function fmtRange(s, e) {
+    var same = (+s.slice(0, 2) < 12) === (+e.slice(0, 2) < 12);
+    return fmtTime(s, same) + '–' + fmtTime(e);
+  }
+  function addDays(d, n) { var t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); }
+  function dateObj(d) { return new Date(d + 'T12:00:00Z'); }
+  function dayName(d, today) {
+    if (d === today) return 'Today';
+    if (d === addDays(today, 1)) return 'Tomorrow';
+    return dateObj(d).toLocaleDateString('en-CA', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  }
+  function ages(a, b) {
+    if ((a == null || a === 0) && b == null) return 'All ages';
+    if (b == null) return 'Ages ' + a + '+';
+    return 'Ages ' + (a || 0) + '–' + b;
+  }
+  function cleanName(n) { return n.replace(/\s*-?\s*\((unsupervised)\)/i, '').trim(); }
+  function km(a, b) {
+    var R = 6371, toR = Math.PI / 180, dLat = (b.lat - a.lat) * toR, dLng = (b.lng - a.lng) * toR;
+    var x = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a.lat * toR) * Math.cos(b.lat * toR) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.asin(Math.sqrt(x));
+  }
+  function distOf(r) { return loc && r.lat != null ? km(loc, r) : null; }
+  function fmtKm(k) { return k < 1 ? Math.max(50, Math.round(k * 20) * 50) + ' m' : (k < 10 ? k.toFixed(1) : Math.round(k)) + ' km'; }
+  function until(mins) {
+    if (mins < 60) return mins + ' min';
+    var h = Math.floor(mins / 60), m = mins % 60;
+    return h + ' h' + (m ? ' ' + m + ' min' : '');
+  }
+  function directions(r) {
+    var dest = r.lat != null ? r.lat + ',' + r.lng : encodeURIComponent(r.name + ', ' + (r.address || '') + ', Toronto');
+    return 'https://www.google.com/maps/dir/?api=1&destination=' + dest;
+  }
+  function cityPage(r) { return 'https://www.toronto.ca/data/parks/prd/facilities/complex/' + encodeURIComponent(r.id) + '/index.html'; }
+
+  // ---------- state ----------
+  var rinks = {}, rinkList = [], sessions = [], byDate = {}, byRink = {}, generated = null;
+  var favs = store.get('rr:favs', []);
+  var saved = store.get('rr:filters', {});
+  var F = {
+    kinds: Array.isArray(saved.kinds) ? saved.kinds : [],
+    setting: saved.setting || 'any',
+    time: saved.time || 'any',
+    dist: saved.dist || 0,
+    sort: saved.sort || 'soon',
+    mode: saved.mode || 'sessions',
+    q: '', day: null
+  };
+  var loc = null, locMsg = '';
+  var mineDay = null, rinkDay = {}, findLimit = 60;
+  var map = null, layer = null, meMarker = null;
+
+  function saveFilters() { store.set('rr:filters', { kinds: F.kinds, setting: F.setting, time: F.time, dist: F.dist, sort: F.sort, mode: F.mode }); }
+  function isFav(id) { return favs.indexOf(id) !== -1; }
+  function toggleFav(id) {
+    if (isFav(id)) favs = favs.filter(function (x) { return x !== id; });
+    else favs.push(id);
+    store.set('rr:favs', favs);
+  }
+
+  // ---------- filtering ----------
+  function settingOk(r, setting) {
+    if (setting === 'outdoor') return r.type === 'outdoor' || r.type === 'both';
+    if (setting === 'indoor') return r.type === 'indoor' || r.type === 'both';
+    return true;
+  }
+  function kindOk(s) { return !F.kinds.length || F.kinds.indexOf(s.a.kind) !== -1; }
+  function timeOk(s) {
+    if (F.time === 'morning') return s.sm < 720;
+    if (F.time === 'afternoon') return s.sm >= 720 && s.sm < 1020;
+    if (F.time === 'evening') return s.sm >= 1020;
+    return true;
+  }
+  function distOk(r) { if (!F.dist || !loc) return true; var d = distOf(r); return d != null && d <= F.dist; }
+  function textOk(s, q) {
+    if (!q) return true;
+    return (s.a.name + ' ' + s.r.name + ' ' + (s.r.address || '') + ' ' + (s.r.district || '')).toLowerCase().indexOf(q) !== -1;
+  }
+  function state(s, t) {
+    if (s.d < t.date) return 'past';
+    if (s.d > t.date) return 'later';
+    if (t.min >= s.em) return 'past';
+    if (t.min >= s.sm) return 'on';
+    return 'later';
+  }
+  function nextFor(r, t, useKinds) {
+    var list = byRink[r.id] || [];
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i];
+      if (state(s, t) === 'past') continue;
+      if (useKinds && !kindOk(s)) continue;
+      return s;
+    }
+    return null;
+  }
+
+  // ---------- shared pieces ----------
+  function badge(s, t) {
+    var st = state(s, t);
+    if (st === 'on') return '<span class="badge on">On now</span>';
+    if (s.d === t.date && st === 'later' && s.sm - t.min <= 120) return '<span class="badge soon">In ' + until(s.sm - t.min) + '</span>';
+    return '';
+  }
+  function sessRow(s, t, opts) {
+    opts = opts || {};
+    var st = state(s, t), d = distOf(s.r);
+    var tags = ['<span class="tag">' + esc(ages(s.amin, s.amax)) + '</span>'];
+    if (s.a.unsup) tags.push('<span class="tag">Unsupervised</span>');
+    if (s.r.type === 'outdoor' && !opts.hideRink) tags.push('<span class="tag">Outdoor</span>');
+    var sub = opts.hideRink ? KIND[s.a.kind] : esc(s.r.name) + (d != null ? ', ' + fmtKm(d) : '');
+    if (opts.showDay) sub = esc(dayName(s.d, t.date)) + ', ' + sub;
+    return '<button type="button" class="srow' + (st === 'past' ? ' past' : '') + '" data-act="sess" data-i="' + s.i + '">' +
+      '<span class="st"><b>' + fmtTime(s.s) + '</b><small>to ' + fmtTime(s.e) + '</small></span>' +
+      '<span><span class="sn">' + esc(cleanName(s.a.name)) + '</span><span class="sr">' + sub + '</span><span class="tg">' + tags.join('') + '</span></span>' +
+      badge(s, t) + '</button>';
+  }
+  function dayStrip(selected, today, act) {
+    var h = '<div class="days" role="group" aria-label="Day">';
+    for (var i = 0; i < 14; i++) {
+      var d = addDays(today, i), o = dateObj(d);
+      var top = i === 0 ? 'Today' : o.toLocaleDateString('en-CA', { weekday: 'short', timeZone: 'UTC' });
+      h += '<button type="button" data-act="' + act + '" data-d="' + d + '" aria-pressed="' + (d === selected) + '"><small>' + top + '</small><b>' + o.getUTCDate() + '</b></button>';
+    }
+    return h + '</div>';
+  }
+  function kindChips() {
+    return '<div class="chips" role="group" aria-label="Activity">' + Object.keys(KIND).map(function (k) {
+      return '<button type="button" class="chip" data-act="kind" data-v="' + k + '" aria-pressed="' + (F.kinds.indexOf(k) !== -1) + '">' + KIND[k] + '</button>';
+    }).join('') + '</div>';
+  }
+  function seg(act, value, options) {
+    return '<div class="seg" role="group">' + Object.keys(options).map(function (k) {
+      return '<button type="button" data-act="' + act + '" data-v="' + k + '" aria-pressed="' + (String(value) === k) + '">' + options[k] + '</button>';
+    }).join('') + '</div>';
+  }
+  function starBtn(r) {
+    var on = isFav(r.id);
+    return '<button type="button" class="star" data-act="fav" data-id="' + esc(r.id) + '" aria-pressed="' + on + '" aria-label="' + (on ? 'Remove ' : 'Save ') + esc(r.name) + (on ? ' from' : ' to') + ' My rinks">' + STAR + '</button>';
+  }
+  function footer() {
+    var when = generated ? new Date(generated) : null, h = '<div class="foot">';
+    if (when && (Date.now() - when.getTime()) > 3 * 86400000) {
+      h += '<p class="warn">Schedules were last updated ' + when.toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) + '. Some times may have changed.</p>';
+    }
+    h += '<p>Schedules from City of Toronto Open Data' + (when ? ', updated ' + when.toLocaleString('en-CA', { timeZone: 'America/Toronto', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '') +
+      '. Times can change at short notice, so check the City\u2019s page for a rink before you go.</p>' +
+      '<p>Contains information licensed under the <a href="' + LICENCE_URL + '" target="_blank" rel="noopener">Open Government Licence \u2013 Toronto</a>. Not affiliated with the City of Toronto.</p></div>';
+    return h;
+  }
+
+  // ---------- My rinks ----------
+  function renderMine() {
+    var t = now(), day = mineDay || t.date;
+    var h = '<h1>My rinks</h1>';
+    if (!favs.length) {
+      h += '<div class="panel empty" style="margin-top:12px"><h3>Save the rinks you skate at</h3>' +
+        '<p class="muted">Tap the star on any rink and its sessions show up here in one timeline, with what\u2019s on now and what\u2019s next.</p>' +
+        '<div class="btnrow"><a class="btn pri" href="#find" data-mode="rinks">Browse rinks</a><a class="btn" href="#map">Open the map</a></div></div>';
+      view.innerHTML = h + nearSoon(t) + footer();
+      return;
+    }
+    h += dayStrip(day, t.date, 'mineday') + kindChips();
+    var list = (byDate[day] || []).filter(function (s) { return isFav(s.r.id) && kindOk(s); });
+    if (!list.length) {
+      h += '<p class="count">No sessions at your rinks ' + (day === t.date ? 'today' : 'on ' + dayName(day, t.date)) + (F.kinds.length ? ' for the activities you picked' : '') + '.</p>';
+    } else if (day === t.date) {
+      var on = list.filter(function (s) { return state(s, t) === 'on'; });
+      var next = list.filter(function (s) { return state(s, t) === 'later'; });
+      var past = list.filter(function (s) { return state(s, t) === 'past'; });
+      if (on.length) h += '<h2>On now</h2><div class="list">' + on.map(function (s) { return sessRow(s, t); }).join('') + '</div>';
+      h += '<h2>' + (on.length ? 'Later today' : 'Up next') + '</h2>' + (next.length ? '<div class="list">' + next.map(function (s) { return sessRow(s, t); }).join('') + '</div>' : '<p class="muted">Nothing else today at your rinks.</p>');
+      if (past.length) h += '<details class="more"><summary>Earlier today (' + past.length + ')</summary><div class="list">' + past.map(function (s) { return sessRow(s, t); }).join('') + '</div></details>';
+    } else {
+      h += '<h2>' + esc(dayName(day, t.date)) + '</h2><div class="list">' + list.map(function (s) { return sessRow(s, t); }).join('') + '</div>';
+    }
+    h += '<h2>Your rinks</h2><div class="list">' + favs.filter(function (id) { return rinks[id]; }).map(function (id) { return rinkRow(rinks[id], t); }).join('') + '</div>';
+    view.innerHTML = h + footer();
+  }
+  function nearSoon(t) {
+    // A taste of what's on, so the first screen is useful before any rink is saved.
+    var list = (byDate[t.date] || []).filter(function (s) { return state(s, t) !== 'past' && kindOk(s); });
+    if (loc) list.sort(function (a, b) { return (distOf(a.r) || 99) - (distOf(b.r) || 99) || a.sm - b.sm; });
+    list = list.slice(0, 8);
+    if (!list.length) return '';
+    return '<h2>' + (loc ? 'Coming up near you' : 'Coming up today') + '</h2><div class="list">' + list.map(function (s) { return sessRow(s, t); }).join('') + '</div>';
+  }
+
+  // ---------- Find ----------
+  function renderFind() {
+    var t = now();
+    if (!F.day || F.day < t.date) F.day = t.date;
+    var active = F.kinds.length + (F.setting !== 'any') + (F.time !== 'any') + (F.dist ? 1 : 0);
+    var h = '<h1>Find a skate</h1>' +
+      '<div class="sticky"><input type="search" id="q" placeholder="Search rinks or activities" aria-label="Search rinks or activities" value="' + esc(F.q) + '" autocomplete="off">' +
+      '<div class="row2" style="margin-top:10px">' + seg('mode', F.mode, { sessions: 'Sessions', rinks: 'Rinks' }) +
+      seg('sort', F.sort, { soon: F.mode === 'rinks' ? 'A–Z' : 'Soonest', close: 'Closest' }) + '</div></div>';
+    h += '<div id="daywrap"' + (F.mode === 'rinks' ? ' hidden' : '') + '>' + dayStrip(F.day, t.date, 'findday') + '</div>';
+    h += '<details class="more" id="fdetails"' + (store.get('rr:fopen', false) ? ' open' : '') + '><summary>Filters' + (active ? ' (' + active + ')' : '') + '</summary><div class="filters">' +
+      '<div><span class="flabel">Activity</span>' + kindChips() + '</div>' +
+      '<div class="row2"><div><span class="flabel">Rink</span>' + seg('setting', F.setting, { any: 'Any', outdoor: 'Outdoor', indoor: 'Indoor' }) + '</div>' +
+      '<div><span class="flabel">Time</span>' + seg('time', F.time, { any: 'Any', morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening' }) + '</div></div>' +
+      '<div><span class="flabel">Distance</span><div class="row2">' + seg('dist', F.dist, { 0: 'Any', 2: '2 km', 5: '5 km', 10: '10 km' }) +
+      (loc ? '<span class="muted small">Using your location</span>' : '<button type="button" class="btn small" data-act="locate">Use my location</button>') + '</div>' +
+      (locMsg ? '<p class="muted small" role="status">' + esc(locMsg) + '</p>' : '') + '</div>' +
+      (active ? '<div><button type="button" class="btn small" data-act="clear">Clear filters</button></div>' : '') +
+      '</div></details><div id="results"></div>';
+    view.innerHTML = h + footer();
+    var d = document.getElementById('fdetails');
+    d.addEventListener('toggle', function () { store.set('rr:fopen', d.open); });
+    renderResults();
+  }
+  function renderResults() {
+    var t = now(), el = document.getElementById('results');
+    if (!el) return;
+    var q = F.q.trim().toLowerCase();
+    if (F.mode === 'rinks') {
+      var rs = rinkList.filter(function (r) {
+        return settingOk(r, F.setting) && distOk(r) && (!q || (r.name + ' ' + (r.address || '') + ' ' + (r.district || '')).toLowerCase().indexOf(q) !== -1);
+      });
+      if (F.sort === 'close' && loc) rs.sort(function (a, b) { return (distOf(a) || 999) - (distOf(b) || 999); });
+      el.innerHTML = '<p class="count">' + rs.length + ' rink' + (rs.length === 1 ? '' : 's') + (F.sort === 'close' && !loc ? '. Turn on your location to sort by distance.' : '') + '</p>' +
+        (rs.length ? '<div class="list">' + rs.map(function (r) { return rinkRow(r, t); }).join('') + '</div>' : '<p class="muted">No rinks match. Try a different search or clear the filters.</p>');
+      return;
+    }
+    var list = (byDate[F.day] || []).filter(function (s) {
+      return state(s, t) !== 'past' && kindOk(s) && timeOk(s) && settingOk(s.r, F.setting) && distOk(s.r) && textOk(s, q);
+    });
+    if (F.sort === 'close' && loc) list = list.slice().sort(function (a, b) { return (distOf(a.r) || 999) - (distOf(b.r) || 999) || a.sm - b.sm; });
+    var shown = list.slice(0, findLimit);
+    el.innerHTML = '<p class="count">' + list.length + ' session' + (list.length === 1 ? '' : 's') + ' ' + (F.day === t.date ? 'still to come today' : dayName(F.day, t.date)) +
+      (F.sort === 'close' && !loc ? '. Turn on your location to sort by distance.' : '') + '</p>' +
+      (shown.length ? '<div class="list">' + shown.map(function (s) { return sessRow(s, t); }).join('') + '</div>' : '<p class="muted">Nothing matches. Try another day or clear the filters.</p>') +
+      (list.length > shown.length ? '<div class="btnrow"><button type="button" class="btn" data-act="more">Show more (' + (list.length - shown.length) + ' left)</button></div>' : '');
+  }
+  function rinkRow(r, t) {
+    var n = nextFor(r, t, true), d = distOf(r);
+    var meta = [TYPE[r.type] || 'Rink'];
+    if (d != null) meta.push(fmtKm(d));
+    var next = n ? 'Next: ' + esc(cleanName(n.a.name)) + ', ' + esc(n.d === t.date ? 'today' : dayName(n.d, t.date)) + ' at ' + fmtTime(n.s) : 'No upcoming sessions' + (F.kinds.length ? ' for your activities' : '');
+    return '<div class="rrow"><div><a class="rn" href="#rink-' + encodeURIComponent(r.id) + '">' + esc(r.name) + '</a>' +
+      '<span class="sr">' + esc(meta.join(', ')) + (r.district ? ', ' + esc(r.district) : '') + '</span><span class="sr">' + next + '</span></div>' + starBtn(r) + '</div>';
+  }
+
+  // ---------- Rink page ----------
+  function renderRink(id) {
+    var r = rinks[id], t = now();
+    if (!r) { view.innerHTML = '<a class="back" href="#find">Back</a><p>That rink isn\u2019t in this week\u2019s City schedules.</p>' + footer(); return; }
+    var day = rinkDay[id] || t.date;
+    var d = distOf(r);
+    var facts = ['<span class="tag">' + esc(TYPE[r.type] || 'Rink') + '</span>'];
+    if (r.district) facts.push('<span class="tag">' + esc(r.district) + '</span>');
+    if (d != null) facts.push('<span class="tag">' + fmtKm(d) + ' away</span>');
+    var h = '<a class="back" href="#find" data-act="back">Back</a>' +
+      '<div class="rhead"><div><h1>' + esc(r.name) + '</h1><div class="sr">' + esc(r.address || '') + '</div></div>' + starBtn(r) + '</div>' +
+      '<div class="facts">' + facts.join('') + '</div>' +
+      '<div class="btnrow"><a class="btn pri small" href="' + directions(r) + '" target="_blank" rel="noopener">Directions</a>' +
+      '<a class="btn small" href="' + cityPage(r) + '" target="_blank" rel="noopener">City page</a>' +
+      (r.type !== 'indoor' ? '<a class="btn small" href="' + STATUS_URL + '" target="_blank" rel="noopener">Outdoor rink closures</a>' : '') +
+      '<button type="button" class="btn small" data-act="share" data-id="' + esc(r.id) + '">Share</button></div>' +
+      (r.ttc ? '<p class="muted small">TTC: ' + esc(r.ttc) + '</p>' : '') +
+      dayStrip(day, t.date, 'rinkday');
+    var list = (byDate[day] || []).filter(function (s) { return s.r.id === id; });
+    h += '<h2>' + esc(dayName(day, t.date)) + '</h2>' +
+      (list.length ? '<div class="list">' + list.map(function (s) { return sessRow(s, t, { hideRink: true }); }).join('') + '</div>' : '<p class="muted">No drop-in sessions scheduled this day.</p>');
+    view.innerHTML = h + footer();
+  }
+
+  // ---------- Session sheet ----------
+  function openSession(i) {
+    var s = sessions[i], t = now(), r = s.r;
+    var tags = [ages(s.amin, s.amax)].concat(s.a.tags);
+    if (s.a.unsup) tags.push('Unsupervised');
+    var st = state(s, t);
+    var status = st === 'on' ? 'On now, ends in ' + until(s.em - t.min) : (s.d === t.date && st === 'later' ? 'Starts in ' + until(s.sm - t.min) : '');
+    document.getElementById('sheet-body').innerHTML =
+      '<p class="muted small" style="margin:0">' + esc(KIND[s.a.kind]) + '</p>' +
+      '<h2 id="sheet-title" style="margin:2px 0 0">' + esc(cleanName(s.a.name)) + '</h2>' +
+      '<p class="when">' + esc(dayName(s.d, t.date)) + ', ' + fmtRange(s.s, s.e) + '</p>' +
+      (status ? '<p style="margin:0 0 6px"><span class="badge ' + (st === 'on' ? 'on' : 'soon') + '">' + status + '</span></p>' : '') +
+      '<div class="tg">' + tags.map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('') + '</div>' +
+      (s.a.unsup ? '<p class="muted small">Unsupervised: no City staff supervise this session.</p>' : '') +
+      '<p style="margin:14px 0 0"><a href="#rink-' + encodeURIComponent(r.id) + '" data-act="closesheet"><b>' + esc(r.name) + '</b></a><br><span class="muted">' + esc(r.address || '') + (distOf(r) != null ? ', ' + fmtKm(distOf(r)) + ' away' : '') + '</span></p>' +
+      '<div class="btnrow"><a class="btn pri" href="' + directions(r) + '" target="_blank" rel="noopener">Directions</a>' +
+      '<a class="btn" href="' + cityPage(r) + '" target="_blank" rel="noopener">City page</a>' +
+      '<button type="button" class="btn" data-act="closesheet">Close</button></div>';
+    if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', '');
+  }
+  function closeSheet() { if (sheet.open) { if (sheet.close) sheet.close(); else sheet.removeAttribute('open'); } }
+  sheet.addEventListener('click', function (e) { if (e.target === sheet) closeSheet(); });
+
+  // ---------- Map ----------
+  function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  function loadLeaflet() {
+    if (window.L) return Promise.resolve();
+    return new Promise(function (resolve, reject) {
+      var css = document.createElement('link');
+      css.rel = 'stylesheet'; css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      document.head.appendChild(css);
+      var js = document.createElement('script');
+      js.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      js.onload = resolve; js.onerror = reject;
+      document.head.appendChild(js);
+    });
+  }
+  function showMap() {
+    mapwrap.hidden = false;
+    document.querySelectorAll('[data-act="mapset"]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === F.setting)); });
+    loadLeaflet().then(function () {
+      if (!map) {
+        map = L.map('map').setView([43.705, -79.4], 11);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        }).addTo(map);
+        layer = L.layerGroup().addTo(map);
+      }
+      drawMarkers();
+      setTimeout(function () { map.invalidateSize(); }, 0);
+    }, function () {
+      var m = document.getElementById('mapmsg');
+      m.hidden = false; m.textContent = 'The map couldn\u2019t load. Check your connection, or use Find to browse rinks.';
+    });
+  }
+  function drawMarkers() {
+    if (!map) return;
+    var t = now();
+    layer.clearLayers();
+    rinkList.forEach(function (r) {
+      if (r.lat == null || !settingOk(r, F.setting)) return;
+      var n = nextFor(r, t, true);
+      if (F.kinds.length && !n) return;
+      var color = r.type === 'indoor' ? cssVar('--in') : cssVar('--out');
+      var m = L.circleMarker([r.lat, r.lng], { radius: 8, weight: 2, color: cssVar('--card') || '#fff', fillColor: color, fillOpacity: 1 });
+      var next = n ? (state(n, t) === 'on' ? 'On now: ' : 'Next: ') + esc(cleanName(n.a.name)) + ', ' + esc(n.d === t.date ? 'today' : dayName(n.d, t.date)) + ' ' + fmtTime(n.s) : 'No upcoming sessions';
+      m.bindPopup('<b>' + esc(r.name) + '</b><br><span class="muted">' + esc(TYPE[r.type] || 'Rink') + (distOf(r) != null ? ', ' + fmtKm(distOf(r)) : '') + '</span><br>' + next +
+        '<br><a href="#rink-' + encodeURIComponent(r.id) + '">See schedule</a>');
+      layer.addLayer(m);
+    });
+    if (loc) {
+      if (meMarker) meMarker.remove();
+      meMarker = L.circleMarker([loc.lat, loc.lng], { radius: 7, weight: 3, color: '#fff', fillColor: cssVar('--red'), fillOpacity: 1 }).addTo(map).bindPopup('You are here');
+    }
+  }
+
+  // ---------- location ----------
+  function locate(after) {
+    if (!navigator.geolocation) { locMsg = 'Your browser can\u2019t share a location.'; after && after(); return; }
+    locMsg = 'Finding you…'; after && after();
+    navigator.geolocation.getCurrentPosition(function (p) {
+      loc = { lat: p.coords.latitude, lng: p.coords.longitude }; locMsg = '';
+      after && after();
+      if (map && !mapwrap.hidden) { drawMarkers(); map.setView([loc.lat, loc.lng], 13); }
+    }, function () {
+      locMsg = 'Location is off. Allow location for this site in your browser settings to sort by distance.';
+      after && after();
+    }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
+  }
+
+  // ---------- routing ----------
+  function route() {
+    var hash = location.hash.replace(/^#/, '') || 'mine';
+    var tab = hash.indexOf('rink-') === 0 ? 'find' : hash;
+    if (['mine', 'find', 'map'].indexOf(tab) === -1) tab = 'mine';
+    document.querySelectorAll('.tabs a').forEach(function (a) {
+      if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    closeSheet();
+    if (hash === 'map') { view.hidden = true; showMap(); return; }
+    mapwrap.hidden = true; view.hidden = false;
+    if (hash.indexOf('rink-') === 0) renderRink(decodeURIComponent(hash.slice(5)));
+    else if (hash === 'find') renderFind();
+    else renderMine();
+    window.scrollTo(0, 0);
+  }
+  function rerender() {
+    var hash = location.hash.replace(/^#/, '') || 'mine';
+    if (hash === 'map') drawMarkers();
+    else if (hash.indexOf('rink-') === 0) renderRink(decodeURIComponent(hash.slice(5)));
+    else if (hash === 'find') renderFind();
+    else renderMine();
+  }
+  window.addEventListener('hashchange', route);
+
+  // ---------- events ----------
+  function press(group, value) {
+    document.querySelectorAll('[data-act="' + group + '"]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === String(value))); });
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-act], a[data-mode]');
+    if (!b) return;
+    if (b.dataset.mode) { F.mode = b.dataset.mode; saveFilters(); return; }
+    var act = b.dataset.act;
+    var keepScroll = window.scrollY;
+    switch (act) {
+      case 'sess': openSession(+b.dataset.i); return;
+      case 'closesheet': closeSheet(); return;
+      case 'back': if (history.length > 1) { e.preventDefault(); history.back(); } else { e.preventDefault(); location.hash = '#find'; } return;
+      case 'fav': toggleFav(b.dataset.id); b.setAttribute('aria-pressed', String(isFav(b.dataset.id))); if ((location.hash || '#mine') === '#mine') { rerender(); window.scrollTo(0, keepScroll); } return;
+      case 'mineday': mineDay = b.dataset.d; rerender(); window.scrollTo(0, keepScroll); return;
+      case 'rinkday': rinkDay[decodeURIComponent(location.hash.slice(6))] = b.dataset.d; rerender(); window.scrollTo(0, keepScroll); return;
+      case 'findday': F.day = b.dataset.d; findLimit = 60; press('findday', null); b.setAttribute('aria-pressed', 'true'); renderResults(); return;
+      case 'kind':
+        var k = b.dataset.v;
+        F.kinds = F.kinds.indexOf(k) === -1 ? F.kinds.concat(k) : F.kinds.filter(function (x) { return x !== k; });
+        saveFilters(); b.setAttribute('aria-pressed', String(F.kinds.indexOf(k) !== -1));
+        if (location.hash === '#find') { findLimit = 60; renderResults(); refreshFilterCount(); } else { rerender(); window.scrollTo(0, keepScroll); }
+        return;
+      case 'mode': F.mode = b.dataset.v; saveFilters(); findLimit = 60; renderFind(); return;
+      case 'sort':
+        F.sort = b.dataset.v; saveFilters(); findLimit = 60;
+        if (F.sort === 'close' && !loc) { locate(renderFind); return; }
+        press('sort', F.sort); renderResults(); return;
+      case 'setting': case 'time':
+        F[act] = b.dataset.v; saveFilters(); findLimit = 60;
+        press(act, F[act]); renderResults(); refreshFilterCount(); return;
+      case 'dist':
+        F.dist = +b.dataset.v; saveFilters(); findLimit = 60;
+        if (F.dist && !loc) { locate(renderFind); return; }
+        press('dist', F.dist); renderResults(); refreshFilterCount(); return;
+      case 'clear': F.kinds = []; F.setting = 'any'; F.time = 'any'; F.dist = 0; saveFilters(); renderFind(); return;
+      case 'more': findLimit += 60; renderResults(); return;
+      case 'locate': locate(location.hash === '#find' ? renderFind : null); return;
+      case 'mapset': F.setting = b.dataset.v; saveFilters(); press('mapset', F.setting); drawMarkers(); return;
+      case 'share': share(rinks[b.dataset.id]); return;
+    }
+  });
+  function refreshFilterCount() {
+    var s = document.querySelector('#fdetails summary');
+    if (!s) return;
+    var n = F.kinds.length + (F.setting !== 'any') + (F.time !== 'any') + (F.dist ? 1 : 0);
+    s.textContent = 'Filters' + (n ? ' (' + n + ')' : '');
+  }
+  document.addEventListener('input', function (e) {
+    if (e.target.id === 'q') { F.q = e.target.value; findLimit = 60; renderResults(); }
+  });
+  function share(r) {
+    if (!r) return;
+    var url = location.href.split('#')[0] + '#rink-' + encodeURIComponent(r.id);
+    var data = { title: r.name + ' skating schedule', url: url };
+    if (navigator.share) { navigator.share(data).catch(function () {}); return; }
+    if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { alertLine('Link copied'); }, function () { alertLine(url); });
+    else alertLine(url);
+  }
+  function alertLine(text) {
+    var p = document.createElement('p');
+    p.className = 'muted small'; p.setAttribute('role', 'status'); p.textContent = text;
+    var row = view.querySelector('.btnrow');
+    if (row) row.insertAdjacentElement('afterend', p);
+    setTimeout(function () { p.remove(); }, 4000);
+  }
+
+  // ---------- data ----------
+  function load() {
+    Promise.all([
+      fetch('data/rinks.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }),
+      fetch('data/sessions.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+    ]).then(function (res) {
+      generated = res[1].generated || res[0].generated;
+      res[0].rinks.forEach(function (r) { rinks[r.id] = r; });
+      rinkList = res[0].rinks.slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
+      var acts = res[1].activities;
+      res[1].sessions.forEach(function (row) {
+        var r = rinks[row[1]];
+        if (!r) return;
+        var s = { i: sessions.length, a: acts[row[0]], r: r, d: row[2], s: row[3], e: row[4], sm: toMin(row[3]), em: toMin(row[4]), amin: row[5], amax: row[6] };
+        sessions.push(s);
+        (byDate[s.d] = byDate[s.d] || []).push(s);
+        (byRink[r.id] = byRink[r.id] || []).push(s);
+      });
+      favs = favs.filter(function (id) { return rinks[id]; });
+      route();
+      if (navigator.permissions && navigator.permissions.query) {
+        navigator.permissions.query({ name: 'geolocation' }).then(function (p) { if (p.state === 'granted') locate(rerender); }, function () {});
+      }
+      // Keep "on now" and countdowns current without disturbing what the person is doing.
+      setInterval(function () {
+        if (sheet.open || location.hash === '#map') return;
+        if (location.hash === '#find') { renderResults(); return; }
+        var y = window.scrollY; rerender(); window.scrollTo(0, y);
+      }, 60000);
+    }).catch(function () {
+      view.innerHTML = '<div class="panel" style="margin-top:12px"><h3>Schedules didn\u2019t load</h3><p class="muted">Check your connection and reload the page.</p><div class="btnrow"><button type="button" class="btn pri" onclick="location.reload()">Reload</button></div></div>';
+    });
+  }
+
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+  load();
+})();

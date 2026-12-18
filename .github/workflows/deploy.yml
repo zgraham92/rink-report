@@ -1,0 +1,55 @@
+name: Refresh schedules and publish
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # 10:20 UTC is 5:20 a.m. in Toronto in winter, after the City's overnight update.
+    - cron: "20 10 * * *"
+    # A second pass in the afternoon picks up same-day changes.
+    - cron: "20 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check the data script
+        run: python3 -m unittest scripts/test_build_data.py
+
+      - name: Download the latest City schedules
+        # If the City's site is down, publish the last good copy instead of failing.
+        continue-on-error: true
+        run: python3 scripts/build_data.py
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
