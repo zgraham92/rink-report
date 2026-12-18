@@ -431,36 +431,45 @@ grant execute on function public.set_username(text), public.buy_item(text), publ
 -- ---------- Photos ----------
 -- profile-photos: each person's own photo, only they can see it.
 -- report-photos: photos on rink reports. Others see one only after you approve it.
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values
-  ('profile-photos', 'profile-photos', false, 2097152, array['image/jpeg']),
-  ('report-photos', 'report-photos', false, 2097152, array['image/jpeg'])
-on conflict (id) do nothing;
+-- If anything here fails, the rest of the setup still saves and the summary at the end names the problem.
+drop table if exists pg_temp.setup_problems;
+create temp table setup_problems (step text, error text);
+do $photos$
+begin
+  insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values
+    ('profile-photos', 'profile-photos', false, 2097152, array['image/jpeg']),
+    ('report-photos', 'report-photos', false, 2097152, array['image/jpeg'])
+  on conflict (id) do nothing;
 
-drop policy if exists "Own profile photo: read" on storage.objects;
-create policy "Own profile photo: read" on storage.objects for select to authenticated
-  using (bucket_id = 'profile-photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
-drop policy if exists "Own profile photo: add" on storage.objects;
-create policy "Own profile photo: add" on storage.objects for insert to authenticated
-  with check (bucket_id = 'profile-photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
-drop policy if exists "Own profile photo: replace" on storage.objects;
-create policy "Own profile photo: replace" on storage.objects for update to authenticated
-  using (bucket_id = 'profile-photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
-drop policy if exists "Own profile photo: remove" on storage.objects;
-create policy "Own profile photo: remove" on storage.objects for delete to authenticated
-  using (bucket_id = 'profile-photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+  drop policy if exists "Own profile photo: read" on storage.objects;
+  create policy "Own profile photo: read" on storage.objects for select to authenticated
+    using (bucket_id = 'profile-photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+  drop policy if exists "Own profile photo: add" on storage.objects;
+  create policy "Own profile photo: add" on storage.objects for insert to authenticated
+    with check (bucket_id = 'profile-photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+  drop policy if exists "Own profile photo: replace" on storage.objects;
+  create policy "Own profile photo: replace" on storage.objects for update to authenticated
+    using (bucket_id = 'profile-photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+  drop policy if exists "Own profile photo: remove" on storage.objects;
+  create policy "Own profile photo: remove" on storage.objects for delete to authenticated
+    using (bucket_id = 'profile-photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
 
-drop policy if exists "Report photos: add own" on storage.objects;
-create policy "Report photos: add own" on storage.objects for insert to authenticated
-  with check (bucket_id = 'report-photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
-drop policy if exists "Report photos: read approved, own, or as owner" on storage.objects;
-create policy "Report photos: read approved, own, or as owner" on storage.objects for select to anon, authenticated
-  using (bucket_id = 'report-photos' and (
-    (storage.foldername(name))[1] = (select auth.uid())::text
-    or (select public.is_admin())
-    or exists (select 1 from public.reports r where r.photo_path = name and r.photo_status = 'approved' and not r.hidden)));
-drop policy if exists "Report photos: remove own or as owner" on storage.objects;
-create policy "Report photos: remove own or as owner" on storage.objects for delete to authenticated
-  using (bucket_id = 'report-photos' and ((storage.foldername(name))[1] = (select auth.uid())::text or (select public.is_admin())));
+  drop policy if exists "Report photos: add own" on storage.objects;
+  create policy "Report photos: add own" on storage.objects for insert to authenticated
+    with check (bucket_id = 'report-photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+  drop policy if exists "Report photos: read approved, own, or as owner" on storage.objects;
+  create policy "Report photos: read approved, own, or as owner" on storage.objects for select to anon, authenticated
+    using (bucket_id = 'report-photos' and (
+      (storage.foldername(name))[1] = (select auth.uid())::text
+      or (select public.is_admin())
+      or exists (select 1 from public.reports r where r.photo_path = name and r.photo_status = 'approved' and not r.hidden)));
+  drop policy if exists "Report photos: remove own or as owner" on storage.objects;
+  create policy "Report photos: remove own or as owner" on storage.objects for delete to authenticated
+    using (bucket_id = 'report-photos' and ((storage.foldername(name))[1] = (select auth.uid())::text or (select public.is_admin())));
+exception when others then
+  insert into setup_problems values ('photo storage', sqlerrm);
+end
+$photos$;
 
 -- ---------- Shop items (written by scripts/shop_sql.js from site/avatar.js: don't edit by hand) ----------
 -- BEGIN SHOP ITEMS
@@ -532,3 +541,13 @@ insert into public.shop_items (id, slot, name, price) values
 on conflict (id) do update set slot = excluded.slot, name = excluded.name, price = excluded.price;
 delete from public.shop_items where id not in ('eyes-dots', 'eyes-happy', 'eyes-wink', 'eyes-sleepy', 'eyes-lashes', 'eyes-focus', 'mouth-smile', 'mouth-grin', 'mouth-open', 'mouth-tongue', 'mouth-guard', 'mouth-gap', 'extra-none', 'extra-freckles', 'extra-bandage', 'extra-glasses', 'extra-eyeblack', 'extra-shades', 'extra-stache', 'extra-beard', 'hair-short', 'hair-buzz', 'hair-none', 'hair-curly', 'hair-long', 'hair-pony', 'hair-braids', 'hair-afro', 'hair-mohawk', 'hair-flow', 'head-none', 'head-headband', 'head-toque', 'head-cap', 'head-pompom', 'head-backcap', 'head-trapper', 'head-helmet', 'head-cage', 'head-visor', 'head-goalie', 'head-crown', 'body-tee', 'body-hoodie', 'body-plaid', 'body-puffer', 'body-jersey', 'body-yoke', 'body-chest', 'body-laceup', 'body-sash', 'patch-none', 'patch-a', 'patch-c', 'item-none', 'item-puck', 'item-bottle', 'item-cocoa', 'item-foam', 'item-stick', 'item-glove', 'item-skates', 'item-medal', 'item-trophy');
 -- END SHOP ITEMS
+
+-- ---------- Summary: the result you see after Run ----------
+-- Expected: shop_items 64, photo_buckets 2, photo_rules 7, problems none.
+notify pgrst, 'reload schema';
+select
+  (select count(*) from public.shop_items) as shop_items,
+  (select count(*) from storage.buckets where id in ('profile-photos', 'report-photos')) as photo_buckets,
+  (select count(*) from pg_policies where schemaname = 'storage' and tablename = 'objects'
+     and (policyname like 'Own profile photo%' or policyname like 'Report photos%')) as photo_rules,
+  coalesce((select string_agg(step || ': ' || error, ' | ') from setup_problems), 'none') as problems;
