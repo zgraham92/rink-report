@@ -108,7 +108,10 @@
     if (rinkList.length) favs = favs.filter(function (x) { return rinks[x]; });
     F.kinds = (Array.isArray(p.kinds) ? p.kinds : []).slice();
   }
-  function saveProfiles() { store.set('rr:profiles', profiles); store.set('rr:profile', curId); }
+  function saveProfiles() {
+    store.set('rr:profiles', profiles); store.set('rr:profile', curId); store.set('rr:pmod', Date.now());
+    push();
+  }
   useProfile(curId);
   var loc = null, locMsg = '';
   var mineDay = null, rinkDay = {}, findLimit = 60;
@@ -117,6 +120,154 @@
   var ownerBtn = document.querySelector('.ownerbtn');
   function applyOwner() { if (ownerBtn) ownerBtn.hidden = !owner; }
   applyOwner();
+
+  // ---------- Sign-in (being tested: only shown on devices that opened #signin) ----------
+  // Supabase project address and publishable key. Both are public by design: anyone can see them in this file.
+  // The database only lets a signed-in person read and change their own row (see supabase/setup.sql).
+  var SB_URL = 'https://heisohguzzrvsyzlciix.supabase.co';
+  var SB_KEY = 'sb_publishable_E8c4DbE1-nabue0Ot0quwg_llkgkXYk';
+  var SB_LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js';
+  var signinOn = store.get('rr:signin', false);
+  var acctBtn = document.querySelector('.acctbtn');
+  var sb = null, user = null, linked = store.get('rr:linked', null), pushTimer = null, acctMsg = '', acctSent = '';
+  (function () {
+    // Coming back from a sign-in link or Google: the details arrive after the # in the address.
+    var hp = new URLSearchParams(location.hash.slice(1));
+    if (hp.get('access_token') || hp.get('error_description')) { signinOn = true; store.set('rr:signin', true); }
+    if (hp.get('error_description')) {
+      acctMsg = hp.get('error_code') === 'otp_expired' ? 'That sign-in link has expired or was already used. Ask for a new one.' : 'Sign-in didn\u2019t work: ' + hp.get('error_description');
+      history.replaceState(null, '', location.pathname + location.search + '#signin');
+    }
+  })();
+  function applySignin() { if (acctBtn) { acctBtn.hidden = !signinOn; acctBtn.textContent = user ? 'Account' : 'Sign in'; } }
+  applySignin();
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      var js = document.createElement('script');
+      js.src = src; js.onload = resolve; js.onerror = reject;
+      document.head.appendChild(js);
+    });
+  }
+  function startAuth() {
+    if (sb) return Promise.resolve(sb);
+    if (!SB_URL || !SB_KEY) return Promise.reject(new Error('not set up'));
+    return (window.supabase ? Promise.resolve() : loadScript(SB_LIB)).then(function () {
+      if (sb) return sb;
+      sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { flowType: 'implicit', storageKey: 'rr:auth' } });
+      // Supabase asks that no other Supabase call runs inside this callback, hence the timeout.
+      sb.auth.onAuthStateChange(function (event, session) { setTimeout(function () { onAuth(event, session); }, 0); });
+      return sb;
+    });
+  }
+  function onAuth(event, session) {
+    var before = user && user.id;
+    user = session ? session.user : null;
+    applySignin();
+    // Only signing out unlinks this device; an expired sign-in keeps the link so the newer copy still wins later.
+    if (event === 'SIGNED_OUT') { linked = null; store.set('rr:linked', null); }
+    if (!user) { refreshAcct(); return; }
+    if (before !== user.id) pull();
+  }
+  function copyProfile(p) { return { id: p.id, name: p.name, age: p.age == null ? null : p.age, favs: (p.favs || []).slice(), kinds: (p.kinds || []).slice() }; }
+  function mergeProfiles(remote, local) {
+    // First sign-in on this device: keep the account's profiles and add this phone's, joining saved rinks.
+    var out = remote.map(copyProfile);
+    local.forEach(function (p) {
+      var same = out.filter(function (x) { return x.id === p.id; })[0];
+      if (!same) { out.push(copyProfile(p)); return; }
+      (p.favs || []).forEach(function (id) { if (same.favs.indexOf(id) === -1) same.favs.push(id); });
+      if (same.age == null && p.age != null) same.age = p.age;
+    });
+    return out;
+  }
+  function pull() {
+    acctMsg = 'Loading your account\u2026'; refreshAcct();
+    sb.from('rink_profiles').select('data').eq('user_id', user.id).maybeSingle().then(function (res) {
+      if (res.error) { acctMsg = 'Couldn\u2019t reach your account (' + res.error.message + '). Your profiles are still on this phone.'; refreshAcct(); return; }
+      var data = res.data && res.data.data, remote = data && Array.isArray(data.profiles) && data.profiles.length ? data.profiles : null;
+      var upload = true;
+      if (remote && linked === user.id && (data.saved || 0) >= store.get('rr:pmod', 0)) { profiles = remote.map(copyProfile); upload = false; }
+      else if (remote && linked !== user.id) profiles = mergeProfiles(remote, profiles);
+      linked = user.id; store.set('rr:linked', linked);
+      store.set('rr:profiles', profiles);
+      useProfile(curId); store.set('rr:profile', curId);
+      acctMsg = '';
+      if (upload) { store.set('rr:pmod', Date.now()); push(true); }
+      rerender(); refreshAcct();
+    }, function () { acctMsg = 'Couldn\u2019t reach your account. Your profiles are still on this phone.'; refreshAcct(); });
+  }
+  function push(now) {
+    if (!sb || !user || linked !== user.id) return;
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(function () {
+      var row = { user_id: user.id, data: { v: 1, saved: store.get('rr:pmod', Date.now()), profiles: profiles }, updated_at: new Date().toISOString() };
+      sb.from('rink_profiles').upsert(row).then(function (res) {
+        acctMsg = res.error ? 'Couldn\u2019t save to your account (' + res.error.message + '). Your changes are kept on this phone.' : '';
+        refreshAcct();
+      }, function () { acctMsg = 'Couldn\u2019t save to your account. Your changes are kept on this phone.'; refreshAcct(); });
+    }, now ? 0 : 700);
+  }
+  function home() { return location.origin + location.pathname; }
+  function acctOpen() { return sheet.open && document.getElementById('acct'); }
+  function refreshAcct() { if (acctOpen()) renderAcct(); }
+  function openAccount() {
+    document.getElementById('sheet-body').innerHTML = '<div id="acct"></div>';
+    if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', '');
+    renderAcct();
+    if (!sb && SB_URL && SB_KEY) startAuth().then(renderAcct, function () { acctMsg = 'Sign-in couldn\u2019t load. Check your connection.'; renderAcct(); });
+  }
+  function renderAcct() {
+    var el = document.getElementById('acct');
+    if (!el) return;
+    var h = '<h2 id="sheet-title" style="margin:0 0 6px">' + (user ? 'Your account' : 'Sign in') + '</h2>';
+    var msg = acctMsg ? '<p class="warn" role="status">' + esc(acctMsg) + '</p>' : '';
+    if (!SB_URL || !SB_KEY) {
+      h += '<p class="muted">Sign-in isn\u2019t connected yet. It works once the Supabase project\u2019s address and key are added to the app.</p>';
+    } else if (!sb) {
+      h += msg + '<p class="muted">Loading\u2026</p>';
+    } else if (user) {
+      h += '<p style="margin:0 0 4px">Signed in as <b>' + esc(user.email || 'you') + '</b></p>' + msg +
+        (acctMsg ? '' : '<p class="muted small" style="margin:0">Your profiles and saved rinks are saved to your account. Sign in on another device to see them there.</p>') +
+        '<div class="btnrow"><button type="button" class="btn" data-act="signout">Sign out</button><button type="button" class="btn" data-act="closesheet">Close</button></div>';
+    } else if (acctSent) {
+      h += msg + '<p>We sent a sign-in link to <b>' + esc(acctSent) + '</b>. Open it on the device you want to sign in on.</p>' +
+        '<p class="muted small">No email after a few minutes? Check your junk folder, or try again.</p>' +
+        '<div class="btnrow"><button type="button" class="btn" data-act="acctretry">Use a different email</button><button type="button" class="btn" data-act="closesheet">Close</button></div>';
+    } else {
+      h += '<p class="muted small" style="margin:0 0 12px">Sign in to keep your profiles and saved rinks in an account, so they follow you to your other devices.</p>' + msg +
+        '<button type="button" class="btn gbtn" data-act="google">' + GLOGO + 'Continue with Google</button>' +
+        '<p class="or"><span>or</span></p>' +
+        '<form id="aform"><label class="flabel" for="aemail">Email</label>' +
+        '<input type="email" id="aemail" autocomplete="email" required placeholder="you@example.com">' +
+        '<div class="btnrow"><button type="submit" class="btn pri">Email me a sign-in link</button><button type="button" class="btn" data-act="closesheet">Cancel</button></div></form>' +
+        '<p class="muted small" style="margin-top:14px">Your account stores your email and your profiles (names, ages and saved rinks). Without signing in, everything stays on this device.</p>';
+    }
+    h += '<p class="small" style="margin-top:14px"><span class="muted">Sign-in is being tested, so only you can see it.</span> <button type="button" class="linkbtn" data-act="signinoff">Hide it on this device</button></p>';
+    el.innerHTML = h;
+  }
+  var GLOGO = '<svg viewBox="0 0 48 48" aria-hidden="true" width="18" height="18"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+  function signInGoogle() {
+    acctMsg = '';
+    sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: home() } }).then(function (res) {
+      if (res.error) { acctMsg = 'Google sign-in didn\u2019t start: ' + res.error.message; renderAcct(); }
+    });
+  }
+  function signInEmail() {
+    var email = document.getElementById('aemail').value.trim();
+    if (!email) return;
+    var btn = document.querySelector('#aform button[type=submit]');
+    btn.disabled = true; btn.textContent = 'Sending\u2026';
+    sb.auth.signInWithOtp({ email: email, options: { emailRedirectTo: home() } }).then(function (res) {
+      if (res.error) { acctMsg = 'Couldn\u2019t send the link: ' + res.error.message; acctSent = ''; }
+      else { acctMsg = ''; acctSent = email; }
+      renderAcct();
+    });
+  }
+  function signOut() {
+    // Profiles stay on this device; they just stop being saved to the account.
+    sb.auth.signOut().then(function () { acctMsg = ''; acctSent = ''; renderAcct(); });
+  }
+  if (signinOn && SB_URL && SB_KEY) startAuth().catch(function () {});
 
   // ---------- Change this app (owner only) ----------
   // Opens Claude Code with this project selected and the request filled in.
@@ -516,6 +667,12 @@
   // ---------- routing ----------
   function route() {
     var hash = location.hash.replace(/^#/, '') || 'mine';
+    var showAcct = false;
+    if (hash === 'signin') {
+      // Visiting #signin once shows the "Sign in" button on this device (while sign-in is being tested).
+      signinOn = true; store.set('rr:signin', true); applySignin(); showAcct = true;
+      history.replaceState(null, '', '#mine'); hash = 'mine';
+    }
     if (hash === 'owner') {
       // Visiting #owner once shows the "Change app" button on this device.
       owner = true; store.set('rr:owner', true); applyOwner();
@@ -533,6 +690,7 @@
     else if (hash === 'find') renderFind();
     else renderMine();
     window.scrollTo(0, 0);
+    if (showAcct) openAccount();
   }
   function rerender() {
     var hash = location.hash.replace(/^#/, '') || 'mine';
@@ -589,6 +747,11 @@
       case 'padd': openProfile(true); return;
       case 'pedit': openProfile(false); return;
       case 'pdel': deleteProfile(); return;
+      case 'account': openAccount(); return;
+      case 'google': if (sb) signInGoogle(); return;
+      case 'signout': if (sb) signOut(); return;
+      case 'acctretry': acctSent = ''; acctMsg = ''; renderAcct(); return;
+      case 'signinoff': signinOn = false; store.set('rr:signin', false); applySignin(); closeSheet(); return;
       case 'owneroff': owner = false; store.set('rr:owner', false); applyOwner(); closeSheet(); return;
     }
   });
@@ -600,6 +763,7 @@
   }
   document.addEventListener('submit', function (e) {
     if (e.target.id === 'pform') { e.preventDefault(); saveProfileForm(e.target); }
+    if (e.target.id === 'aform') { e.preventDefault(); if (sb) signInEmail(); }
   });
   document.addEventListener('input', function (e) {
     if (e.target.id === 'q') { F.q = e.target.value; findLimit = 60; renderResults(); }
