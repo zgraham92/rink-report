@@ -124,8 +124,8 @@
   // ---------- Sign-in (being tested: only shown on devices that opened #signin) ----------
   // Supabase project address and publishable key. Both are public by design: anyone can see them in this file.
   // The database only lets a signed-in person read and change their own row (see supabase/setup.sql).
-  var SB_URL = '';
-  var SB_KEY = '';
+  var SB_URL = 'https://heisohguzzrvsyzlciix.supabase.co';
+  var SB_KEY = 'sb_publishable_E8c4DbE1-nabue0Ot0quwg_llkgkXYk';
   var SB_LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js';
   var signinOn = store.get('rr:signin', false);
   var acctBtn = document.querySelector('.acctbtn');
