@@ -122,6 +122,11 @@
   useProfile(curId);
   var loc = null, locMsg = '';
   var homeDay = null, rinkDay = {}, exLimit = 40;
+  // Rinks tab: search, what to show, "near me" and how far back reports go (1 hour, 3 hours or today).
+  var RF = { q: '', show: 'all', near: false, win: '1' }, rkLimit = 25;
+  (function (o) { if (o && /^(all|saved|outdoor|indoor)$/.test(o.show)) RF.show = o.show; if (o && o.near) RF.near = true; if (o && /^(1|3|today)$/.test(o.win)) RF.win = o.win; })(store.get('rr:rinksf', null));
+  function saveRF() { store.set('rr:rinksf', { show: RF.show, near: RF.near, win: RF.win }); }
+  var rinkTab = {};
   var map = null, layer = null, meMarker = null;
   var owner = store.get('rr:owner', false);
 
@@ -284,7 +289,7 @@
   var me = null, rewardsCfg = null, acctView = 'main', draft = null, draftTab = 'face', myPhotoUrl = null, profMsg = '';
   var IB = '<svg class="ib" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="#bfe6ff" stroke="#3a8fd0" stroke-width="1.3"/><path d="M4.6 5.4 L7.6 4.3" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>';
   function ibs(n) { return '<span class="ibs">' + IB + n + '</span>'; }
-  var REWARD_DEFAULTS = { welcome: 25, quick_report: 5, note: 10, first_at_rink: 5, photo_approved: 15, daily_cap: 60, flags_to_hide: 3 };
+  var REWARD_DEFAULTS = { welcome: 25, quick_report: 5, note: 10, first_at_rink: 5, photo_approved: 15, daily_cap: 60, flags_to_hide: 3, first_review: 10 };
   function rv(k) { return rewardsCfg && rewardsCfg[k] != null ? rewardsCfg[k] : (REWARD_DEFAULTS[k] || 0); }
   function errText(err) { return (err && err.message) || 'Something went wrong. Try again.'; }
   function warn(text) { return text ? '<p class="warn" role="status">' + esc(text) + '</p>' : ''; }
@@ -332,12 +337,13 @@
         '<button type="button" class="btn" data-act="pview" data-v="name">Edit username</button>' +
         '<button type="button" class="btn" data-act="pview" data-v="photo">Profile photo</button></div>';
     }
-    if (me.admin) h += '<div class="btnrow"><button type="button" class="btn" data-act="review">Review reports and photos</button></div>';
+    if (me.admin) h += '<div class="btnrow"><button type="button" class="btn" data-act="review">Review reports, photos and reviews</button></div>';
     h += '<h3 style="margin-top:18px">Earn icebucks</h3><ul class="earn">' +
       '<li><span>Send a rink report</span>' + ibs('+' + rv('quick_report')) + '</li>' +
       '<li><span>Add a note of 20 or more characters</span>' + ibs('+' + rv('note')) + '</li>' +
       '<li><span>Your first report at a rink</span>' + ibs('+' + rv('first_at_rink')) + '</li>' +
-      '<li><span>Your photo gets approved</span>' + ibs('+' + rv('photo_approved')) + '</li></ul>' +
+      '<li><span>Your photo gets approved</span>' + ibs('+' + rv('photo_approved')) + '</li>' +
+      '<li><span>Your first review of a rink</span>' + ibs('+' + rv('first_review')) + '</li></ul>' +
       '<p class="muted small" style="margin:4px 0 0">Up to ' + rv('daily_cap') + ' icebucks a day from reports. Spend them on your look.</p>';
     h += '<p class="small" style="margin-top:16px">Signed in as <b>' + esc(user.email || 'you') + '</b>. Your profiles and saved rinks are saved to your account.</p>' +
       '<div class="btnrow"><button type="button" class="btn" data-act="signout">Sign out</button><button type="button" class="btn" data-act="closesheet">Close</button></div>';
@@ -473,6 +479,9 @@
   var ICE = { great: 'Great', ok: 'OK', rough: 'Rough', slushy: 'Slushy' };
   var CROWD = { quiet: 'Quiet', busy: 'Busy', packed: 'Packed' };
   var OPEN = { open: 'Open', closed: 'Closed' };
+  // Short words for report tags, and their colour: green for good news, amber for a heads-up, red for packed or closed.
+  var TAGWORD = { great: 'Ice great', ok: 'Ice OK', rough: 'Ice rough', slushy: 'Slushy ice', quiet: 'Quiet', busy: 'Busy', packed: 'Packed', open: 'Open', closed: 'Closed' };
+  var TONE = { great: 'g', quiet: 'g', open: 'g', rough: 'w', slushy: 'w', busy: 'w', packed: 'r', closed: 'r' };
   var repCache = {}, repDraft = null;
   function ago(iso) {
     var m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -483,19 +492,82 @@
     var d = Math.round(h / 24);
     return d === 1 ? 'yesterday' : d + ' days ago';
   }
-  function reportTags(r) {
-    var t = [];
-    if (r.ice) t.push('Ice: ' + ICE[r.ice]);
-    if (r.crowd) t.push(CROWD[r.crowd]);
-    if (r.open_status) t.push(OPEN[r.open_status]);
-    return t;
+  // Toronto date and clock time of a moment: { date: '2026-12-19', time: '4:28 PM', day: 'Sat', mon: 'Dec 19' }.
+  function torTime(iso) {
+    var p = {}, d = new Date(iso);
+    new Intl.DateTimeFormat('en-US', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' })
+      .formatToParts(d).forEach(function (x) { p[x.type] = x.value; });
+    return {
+      date: p.year + '-' + p.month + '-' + p.day, day: p.weekday,
+      time: d.toLocaleTimeString('en-US', { timeZone: 'America/Toronto', hour: 'numeric', minute: '2-digit' }),
+      mon: d.toLocaleDateString('en-US', { timeZone: 'America/Toronto', month: 'short', day: 'numeric' })
+    };
   }
-  function reportsBlock(id) {
-    setTimeout(function () { loadReports(id); }, 0);
-    return '<section class="reps" id="reps" data-rink="' + esc(id) + '"><div class="rephead"><h2>Rink reports</h2>' +
-      '<button type="button" class="btn pri small" data-act="report" data-id="' + esc(id) + '">Report this rink</button></div>' +
-      '<div id="replist"><p class="muted small">Loading reports\u2026</p></div></section>';
+  // When a report was sent: "4:28 PM" today, "Thu 4:28 PM" before that.
+  function clockOf(iso) { var x = torTime(iso); return x.date === now().date ? x.time : x.day + ' ' + x.time; }
+  function repKeys(r) { return [r.ice, r.crowd, r.open_status].filter(Boolean); }
+  function reportTags(r) { return repKeys(r).map(function (k) { return TAGWORD[k]; }); }
+  function tagChips(r, extra) {
+    var t = repKeys(r).map(function (k) { return '<span class="rt ' + (TONE[k] || '') + '">' + TAGWORD[k] + '</span>'; }).concat(extra || []);
+    return t.length ? '<div class="rts">' + t.join('') + '</div>' : '';
   }
+  // How far back the Rinks list and a rink's "Right now" look: the last hour, 3 hours, or since midnight.
+  var WIN = { '1': 'Last hour', '3': '3 hours', today: 'Today' };
+  var WINLONG = { '1': 'the last hour', '3': 'the last 3 hours', today: 'today' };
+  function winStart() {
+    if (RF.win === 'today') { var t = now(), d = new Date(); return d.getTime() - t.min * 60000 - d.getSeconds() * 1000 - d.getMilliseconds(); }
+    return Date.now() - (+RF.win) * 3600000;
+  }
+  function inWin(list) { var w = winStart(); return (list || []).filter(function (x) { return new Date(x.created_at).getTime() >= w; }); }
+  function visibleReps(list) { return list.filter(function (x) { return !x.hidden; }); }
+
+  // Recent reports at every rink (the last day), for the Rinks list and the map's pins. Kept for a minute.
+  var live = { at: 0, by: {}, busy: false };
+  function loadLive(force) {
+    if (!(signinOn && SB_URL) || live.busy || (!force && Date.now() - live.at < 60000)) return;
+    live.busy = true;
+    (sb ? Promise.resolve() : startAuth()).then(function () {
+      var since = new Date(Date.now() - 86400000).toISOString();
+      return sb.from('reports').select('id,rink_id,user_id,ice,crowd,open_status,note,hidden,created_at,players(username,avatar)')
+        .gte('created_at', since).order('created_at', { ascending: false }).limit(500);
+    }).then(function (res) {
+      if (res.error) throw res.error;
+      var by = {};
+      res.data.forEach(function (x) { if (!x.hidden) (by[x.rink_id] = by[x.rink_id] || []).push(x); });
+      live = { at: Date.now(), by: by, busy: false };
+      if (map && !mapwrap.hidden) drawMarkers();
+      if (curHash() === 'rinks') drawRinkList();
+    }, function () { live.busy = false; live.at = Date.now() - 45000; });
+  }
+  function latestRep(id) { return (live.by[id] || [])[0] || null; }
+
+  // Star ratings for every rink: { rink id: [number of reviews, average] }. Kept for 5 minutes.
+  var stats = null, statsAt = 0;
+  function loadStats(force) {
+    if (!(signinOn && SB_URL) || (!force && Date.now() - statsAt < 300000)) return;
+    statsAt = Date.now();
+    (sb ? Promise.resolve() : startAuth()).then(function () { return sb.rpc('review_stats'); }).then(function (res) {
+      if (res.error) throw res.error;
+      stats = res.data || {};
+      if (curHash() === 'rinks') drawRinkList();
+      var h = curHash();
+      if (h.indexOf('rink-') === 0) refreshRinkBits(decodeURIComponent(h.slice(5)));
+    }, function () { statsAt = Date.now() - 240000; });
+  }
+  function starRow(n) {
+    var full = Math.round(n), h = '<span class="stars" role="img" aria-label="' + n + ' out of 5 stars">';
+    for (var i = 1; i <= 5; i++) h += '<i' + (i <= full ? ' class="on"' : '') + ' aria-hidden="true">\u2605</i>';
+    return h + '</span>';
+  }
+  // "★★★★☆ 4.6 · 31 reviews". On a rink's page it's a button to its reviews, and says so when there are none yet.
+  function rateLine(id, page) {
+    var s = stats && stats[id];
+    if (!s || !s[0]) return page && stats ? '<button type="button" class="rate ratebtn" data-act="rinktab" data-id="' + esc(id) + '" data-v="reviews">No reviews yet</button>' : '';
+    var inner = starRow(s[1]) + '<b>' + (+s[1]).toFixed(1) + '</b> \u00b7 ' + s[0] + (s[0] === 1 ? ' review' : ' reviews');
+    return page ? '<button type="button" class="rate ratebtn" data-act="rinktab" data-id="' + esc(id) + '" data-v="reviews">' + inner + '</button>' : '<span class="rate">' + inner + '</span>';
+  }
+
+  // A rink's reports from the past week, for its Reports section.
   function loadReports(id, force) {
     var c = repCache[id];
     if (c && !force && Date.now() - c.at < 60000) { drawReports(id); return; }
@@ -516,28 +588,44 @@
       });
     }).then(function () { drawReports(id); }, function (err) {
       var el = document.getElementById('replist');
-      if (el) el.innerHTML = '<p class="muted small">Reports couldn\u2019t load: ' + esc(errText(err)) + '</p>';
+      if (el && el.dataset.rink === id) el.innerHTML = '<p class="muted small">Reports couldn\u2019t load: ' + esc(errText(err)) + '</p>';
     });
   }
-  function drawReports(id) {
-    var el = document.getElementById('replist'), box = document.getElementById('reps'), c = repCache[id];
-    if (!el || !box || box.dataset.rink !== id || !c) return;
-    if (!c.list.length) { el.innerHTML = '<p class="muted small">No reports this week. Be the first: it earns icebucks.</p>'; return; }
-    var row = function (r) { return repRow(r, c.urls); };
-    var first = c.list.slice(0, 3), rest = c.list.slice(3);
-    el.innerHTML = '<div class="list">' + first.map(row).join('') + '</div>' +
-      (rest.length ? '<details class="more"><summary>Older reports (' + rest.length + ')</summary><div class="list">' + rest.map(row).join('') + '</div></details>' : '');
+  function reportsPane(id) {
+    return '<div class="win"><span>Reports from</span>' + seg('rwin', RF.win, WIN) + '</div>' +
+      '<div id="replist" data-rink="' + esc(id) + '"><p class="muted small">Loading reports\u2026</p></div>';
   }
-  function repRow(r, urls) {
-    var p = r.players || {}, mine = !!user && r.user_id === user.id, url = r.photo_path && urls[r.photo_path];
-    var tags = reportTags(r).map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; });
-    if (mine && r.hidden) tags.push('<span class="tag wn">Hidden after flags</span>');
-    if (mine && r.photo_status === 'pending') tags.push('<span class="tag wn">Photo waiting for approval</span>');
-    if (mine && r.photo_status === 'rejected') tags.push('<span class="tag wn">Photo not approved</span>');
-    return '<div class="rep"><div class="repav">' + Avatar.svg(p.avatar) + '</div><div class="repbody">' +
-      '<div class="repby"><b>' + esc(p.username || 'Skater') + '</b> <span class="muted small">' + ago(r.created_at) + '</span></div>' +
-      (tags.length ? '<div class="tg">' + tags.join('') + '</div>' : '') +
-      (r.note ? '<p class="repnote">' + esc(r.note) + '</p>' : '') +
+  // "Right now": the newest word on the ice, the crowd and whether it's open, from reports in the chosen time.
+  function nowBox(list) {
+    if (!list.length) return '<div class="nowbox none"><h3>Right now</h3><p>No reports in ' + WINLONG[RF.win] + '. Been there lately? Send one.</p></div>';
+    var pick = {};
+    list.forEach(function (x) { ['ice', 'crowd', 'open_status'].forEach(function (k) { if (x[k] && !pick[k]) pick[k] = x[k]; }); });
+    return '<div class="nowbox"><h3>Right now</h3>' + tagChips(pick) +
+      '<p>From ' + list.length + (list.length === 1 ? ' report' : ' reports') + ' in ' + WINLONG[RF.win] + ' \u00b7 latest ' + ago(list[0].created_at) + '</p></div>';
+  }
+  function drawReports(id) {
+    refreshRinkBits(id);
+    var el = document.getElementById('replist'), c = repCache[id];
+    if (!el || el.dataset.rink !== id || !c) return;
+    var w = winStart(), recent = [], older = [];
+    c.list.forEach(function (x) { (new Date(x.created_at).getTime() >= w ? recent : older).push(x); });
+    var card = function (x) { return repCard(x, c.urls); };
+    var h = nowBox(visibleReps(recent)) + '<button type="button" class="btn pri wide" data-act="report" data-id="' + esc(id) + '">+ Send a report</button>' +
+      recent.map(card).join('');
+    if (older.length) {
+      h += recent.length ? '<details class="more"><summary>Earlier this week (' + older.length + ')</summary>' + older.map(card).join('') + '</details>'
+        : '<h3 class="revh">Earlier this week</h3>' + older.map(card).join('');
+    } else if (!recent.length) h += '<p class="muted small">No reports this week. Be the first: it earns icebucks.</p>';
+    el.innerHTML = h;
+  }
+  function repCard(r, urls) {
+    var p = r.players || {}, mine = !!user && r.user_id === user.id, url = r.photo_path && urls[r.photo_path], extra = [];
+    if (r.hidden) extra.push('<span class="rt w">Hidden after flags</span>');
+    if (mine && r.photo_status === 'pending') extra.push('<span class="rt w">Photo waiting for approval</span>');
+    if (mine && r.photo_status === 'rejected') extra.push('<span class="rt w">Photo not approved</span>');
+    return '<div class="rcard repc"><div class="repav">' + Avatar.svg(p.avatar) + '</div><div class="repbody">' +
+      '<div class="rcmeta"><b>' + esc(p.username || 'Skater') + '</b> \u00b7 ' + esc(clockOf(r.created_at)) + ' \u00b7 ' + ago(r.created_at) + '</div>' +
+      tagChips(r, extra) + (r.note ? '<p class="repnote">' + esc(r.note) + '</p>' : '') +
       (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener"><img class="rphoto" src="' + esc(url) + '" alt="Photo from this report" loading="lazy"></a>' : '') +
       '<div class="repact">' + (mine ? '<button type="button" class="linkbtn" data-act="repdel" data-id="' + r.id + '">Delete</button>'
         : '<button type="button" class="linkbtn mutedbtn" data-act="flag" data-id="' + r.id + '">Flag</button>') + '</div></div></div>';
@@ -547,17 +635,24 @@
     var input = document.getElementById(id);
     if (input) input.addEventListener('change', function () { if (input.files && input.files[0]) fn(input.files[0]); });
   }
-  function openReportForm(id) {
-    var go = function () {
+  // Runs go() once the person is signed in and has a username; otherwise opens sign-in or the username form.
+  function needPlayer(go) {
+    var run = function () {
       if (!user) { profMsg = ''; openAccount(); return; }
-      if (!me) { loadMe().then(function () { if (me) go(); }); return; }
-      if (!me.username) { acctView = 'main'; profMsg = 'Pick a username first. Then you can send rink reports and earn icebucks.'; openAccount(); return; }
+      if (!me) { loadMe().then(function () { if (me) run(); }); return; }
+      if (!me.username) { acctView = 'main'; profMsg = 'Pick a username first. Then you can send rink reports, write reviews and earn icebucks.'; openAccount(); return; }
+      go();
+    };
+    if (!sb) startAuth().then(run, function () { openAccount(); }); else run();
+  }
+  function showSheet() { if (!sheet.open) { if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', ''); } }
+  function openReportForm(id) {
+    needPlayer(function () {
       repDraft = { rink: id, ice: null, crowd: null, open: null, note: '', photo: null, photoUrl: null, more: false, sent: null, busy: false, err: '' };
       document.getElementById('sheet-body').innerHTML = '<div id="repform"></div>';
-      if (!sheet.open) { if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', ''); }
+      showSheet();
       drawReportForm();
-    };
-    if (!sb) startAuth().then(go, function () { openAccount(); }); else go();
+    });
   }
   function estimate() { return rv('quick_report') + (repDraft.note.trim().length >= 20 ? rv('note') : 0); }
   function noteHint() {
@@ -614,9 +709,9 @@
     }).then(function (res) {
       if (res.error) { if (path) sb.storage.from('report-photos').remove([path]); throw res.error; }
       d.sent = res.data; d.busy = false; setMe(res.data.player);
-      delete repCache[d.rink];
+      delete repCache[d.rink]; live.at = 0;
       drawReportForm();
-      if (document.getElementById('reps')) loadReports(d.rink, true);
+      loadReports(d.rink, true);
     }).catch(function (err) { d.busy = false; d.err = errText(err); drawReportForm(); });
   }
   function flagReport(btn) {
@@ -628,24 +723,151 @@
   }
   function deleteReport(btn) {
     if (!confirm('Delete your report?')) return;
-    var id = +btn.dataset.id, rink = (document.getElementById('reps') || {}).dataset;
+    var id = +btn.dataset.id, box = document.getElementById('replist');
     var r = null;
     Object.keys(repCache).forEach(function (k) { repCache[k].list.forEach(function (x) { if (x.id === id) r = x; }); });
     sb.rpc('delete_my_report', { p_id: id }).then(function (res) {
       if (res.error) { alert(res.error.message); return; }
       if (r && r.photo_path) sb.storage.from('report-photos').remove([r.photo_path]);
-      if (rink) loadReports(rink.rink, true);
+      live.at = 0;
+      if (box) loadReports(box.dataset.rink, true);
+    });
+  }
+
+  // ---------- Rink reviews: stars, highlights and a few words, one per person per rink ----------
+  // The highlight keys must match review_highlight_keys() in supabase/04_reviews.sql.
+  var HL = { smooth: 'Smooth ice', kids: 'Good for kids', shinny: 'Great for shinny', staff: 'Friendly staff', rooms: 'Warm change rooms',
+    washrooms: 'Clean washrooms', parking: 'Easy parking', transit: 'Near transit', quiet: 'Rarely crowded', busy: 'Gets busy' };
+  var STARWORD = ['Tap a star to rate it', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
+  var revCache = {}, revDraft = null;
+  function loadReviews(id, force) {
+    var c = revCache[id];
+    if (c && !force && Date.now() - c.at < 60000) { drawReviews(id); return; }
+    (sb ? Promise.resolve() : startAuth()).then(function () { return sb.rpc('rink_reviews', { p_rink: id }); }).then(function (res) {
+      if (res.error) throw res.error;
+      var list = res.data || [], vis = list.filter(function (x) { return !x.hidden; });
+      revCache[id] = { at: Date.now(), list: list };
+      if (stats) {
+        var sum = 0; vis.forEach(function (x) { sum += x.stars; });
+        if (vis.length) stats[id] = [vis.length, Math.round(sum / vis.length * 10) / 10]; else delete stats[id];
+      }
+      drawReviews(id);
+    }).catch(function (err) {
+      var el = document.getElementById('revlist');
+      if (el && el.dataset.rink === id) el.innerHTML = '<p class="muted small">Reviews couldn\u2019t load: ' + esc(errText(err)) + '</p>';
+    });
+  }
+  function reviewsPane(id) { return '<div id="revlist" data-rink="' + esc(id) + '"><p class="muted small">Loading reviews\u2026</p></div>'; }
+  function drawReviews(id) {
+    refreshRinkBits(id);
+    var el = document.getElementById('revlist'), c = revCache[id];
+    if (!el || el.dataset.rink !== id || !c) return;
+    var vis = c.list.filter(function (x) { return !x.hidden; }), mine = c.list.filter(function (x) { return x.mine; })[0], h = '';
+    if (vis.length) {
+      var sum = 0, dist = [0, 0, 0, 0, 0, 0], hl = {};
+      vis.forEach(function (x) { sum += x.stars; dist[x.stars]++; (x.highlights || []).forEach(function (k) { if (HL[k]) hl[k] = (hl[k] || 0) + 1; }); });
+      var avg = Math.round(sum / vis.length * 10) / 10, top = Math.max.apply(null, dist);
+      h += '<div class="revsum"><div class="revbig"><b>' + avg.toFixed(1) + '</b>' + starRow(avg) + '<small>' + vis.length + (vis.length === 1 ? ' review' : ' reviews') + '</small></div>' +
+        '<div class="revdist" aria-label="Reviews by stars">' + [5, 4, 3, 2, 1].map(function (k) {
+          return '<span>' + k + '</span><i title="' + dist[k] + '"><b style="width:' + (top ? Math.round(dist[k] / top * 100) : 0) + '%"></b></i>';
+        }).join('') + '</div></div>';
+      var keys = Object.keys(hl).sort(function (a, b) { return hl[b] - hl[a]; }).slice(0, 6);
+      if (keys.length) h += '<div class="says">' + keys.map(function (k) { return '<span>' + esc(HL[k]) + ' <b>' + hl[k] + '</b></span>'; }).join('') + '</div>';
+    }
+    h += '<button type="button" class="btn pri wide" data-act="revwrite" data-id="' + esc(id) + '">' + (mine ? 'Edit your review' : 'Write a review') + '</button>';
+    if (!vis.length && !mine) h += '<p class="muted small">No reviews yet. Be the first: your first review of a rink earns ' + ibs('+' + rv('first_review')) + ' icebucks.</p>';
+    var order = (mine ? [mine] : []).concat(c.list.filter(function (x) { return !x.mine; }));
+    if (order.length) h += '<h3 class="revh">What people say</h3><div class="rcard">' + order.map(function (x) { return revRow(x, id); }).join('') + '</div>';
+    el.innerHTML = h;
+  }
+  function revRow(x, rink) {
+    var made = torTime(x.created_at), edited = new Date(x.updated_at) - new Date(x.created_at) > 60000, extra = [];
+    if (x.hidden) extra.push('<span class="rt w">Hidden after flags</span>');
+    return '<div class="rev"><div class="repav sm">' + Avatar.svg(x.avatar) + '</div><div class="repbody">' +
+      '<div class="revby"><b>' + esc(x.username || 'Skater') + (x.mine ? ' (you)' : '') + '</b><span>' + esc(edited ? 'Edited ' + torTime(x.updated_at).mon : made.mon) + '</span></div>' +
+      starRow(x.stars) +
+      ((x.highlights || []).length || extra.length ? '<div class="rts">' + extra.join('') + (x.highlights || []).filter(function (k) { return HL[k]; }).map(function (k) { return '<span class="rt">' + esc(HL[k]) + '</span>'; }).join('') + '</div>' : '') +
+      (x.body ? '<p class="repnote">' + esc(x.body) + '</p>' : '') +
+      '<div class="repact">' + (x.mine ? '<button type="button" class="linkbtn" data-act="revwrite" data-id="' + esc(rink) + '">Edit</button>'
+        : '<button type="button" class="linkbtn mutedbtn" data-act="rvflag" data-id="' + x.id + '">Flag</button>') + '</div></div></div>';
+  }
+  function openReviewForm(id) {
+    needPlayer(function () {
+      var c = revCache[id], mine = c && c.list.filter(function (x) { return x.mine; })[0];
+      revDraft = { rink: id, stars: mine ? mine.stars : 0, hl: mine ? (mine.highlights || []).filter(function (k) { return HL[k]; }) : [], body: mine ? mine.body || '' : '',
+        editing: !!mine, busy: false, err: '', sent: null };
+      document.getElementById('sheet-body').innerHTML = '<div id="revform"></div>';
+      showSheet();
+      drawReviewForm();
+    });
+  }
+  function drawReviewForm() {
+    var d = revDraft, r = rinks[d.rink], el = document.getElementById('revform');
+    if (!el) return;
+    if (d.sent) {
+      var s = d.sent;
+      el.innerHTML = '<h2 id="sheet-title" style="margin:0 0 8px">' + (s.updated ? 'Review updated' : 'Thanks for the review!') + '</h2>' +
+        (s.earned > 0 ? '<p class="earned">' + ibs('+' + s.earned) + ' icebucks</p><p class="small">You have ' + ibs(me.icebucks) + ' icebucks.</p>'
+          : (s.updated ? '<p>Your changes are saved.</p>' : '<p>You\u2019ve already earned icebucks for reviewing this rink, but your review still helps other skaters.</p>')) +
+        '<div class="btnrow">' + (s.earned > 0 ? '<button type="button" class="btn pri" data-act="pview" data-v="avatar">Spend icebucks</button>' : '') +
+        '<button type="button" class="btn' + (s.earned > 0 ? '' : ' pri') + '" data-act="closesheet">Done</button></div>';
+      return;
+    }
+    el.innerHTML = '<h2 id="sheet-title" style="margin:0">' + (d.editing ? 'Edit your review' : 'Review this rink') + '</h2>' +
+      '<p class="muted small" style="margin:2px 0 12px">' + esc(r ? r.name : '') + '</p>' + warn(d.err) +
+      '<span class="flabel">Your rating</span><div class="starpick" role="radiogroup" aria-label="Stars">' + [1, 2, 3, 4, 5].map(function (k) {
+        return '<button type="button" role="radio" aria-checked="' + (d.stars === k) + '"' + (k <= d.stars ? ' class="on"' : '') + ' data-act="rvstar" data-v="' + k + '" aria-label="' + k + (k === 1 ? ' star' : ' stars') + '">\u2605</button>';
+      }).join('') + '</div><p class="muted small" style="margin:0 0 12px">' + STARWORD[d.stars] + '</p>' +
+      '<span class="flabel">What stands out? <small>Optional, up to 5</small></span><div class="chips repg" role="group" aria-label="Highlights">' + Object.keys(HL).map(function (k) {
+        return '<button type="button" class="chip" data-act="rvhl" data-v="' + k + '" aria-pressed="' + (d.hl.indexOf(k) !== -1) + '">' + esc(HL[k]) + '</button>';
+      }).join('') + '</div>' +
+      '<label class="flabel" for="revbody">Your review <small>Optional</small></label>' +
+      '<textarea id="revbody" maxlength="600" placeholder="What should other skaters know? For example: smooth ice on weekday mornings, warm change room">' + esc(d.body) + '</textarea>' +
+      '<p class="muted small" id="revcount" style="margin:4px 0 0">' + d.body.length + ' of 600 characters. Be kind and keep it about the rink.</p>' +
+      '<div class="btnrow"><button type="button" class="btn pri" data-act="revsend"' + (d.busy ? ' disabled' : '') + '>' +
+      (d.busy ? 'Saving\u2026' : (d.editing ? 'Save changes' : 'Post review ' + ibs('+' + rv('first_review')))) + '</button>' +
+      '<button type="button" class="btn" data-act="closesheet">Cancel</button></div>' +
+      (d.editing ? '<p style="margin:14px 0 0"><button type="button" class="linkbtn mutedbtn" data-act="revdel">Delete my review</button></p>' : '');
+  }
+  function sendReview() {
+    var d = revDraft;
+    if (!d.stars) { d.err = 'Tap a star to rate the rink.'; drawReviewForm(); return; }
+    d.busy = true; d.err = ''; drawReviewForm();
+    sb.rpc('submit_review', { p_rink: d.rink, p_stars: d.stars, p_highlights: d.hl, p_body: d.body.trim() || null }).then(function (res) {
+      if (res.error) throw res.error;
+      d.sent = res.data; d.busy = false; setMe(res.data.player);
+      statsAt = 0;
+      drawReviewForm();
+      loadReviews(d.rink, true); loadStats(true);
+    }).catch(function (err) { d.busy = false; d.err = errText(err); drawReviewForm(); });
+  }
+  function deleteReview() {
+    if (!confirm('Delete your review of this rink?')) return;
+    var id = revDraft.rink;
+    sb.rpc('delete_my_review', { p_rink: id }).then(function (res) {
+      if (res.error) { revDraft.err = res.error.message; drawReviewForm(); return; }
+      closeSheet(); loadReviews(id, true); loadStats(true);
+    });
+  }
+  function flagReview(btn) {
+    if (!user) { openAccount(); return; }
+    if (!confirm('Flag this review as rude, untrue or inappropriate? Reviews flagged by a few people are hidden until they\u2019re checked.')) return;
+    sb.rpc('flag_review', { p_id: +btn.dataset.id }).then(function (res) {
+      btn.outerHTML = '<span class="muted small">' + (res.error ? esc(res.error.message) : 'Flagged. Thanks for letting us know.') + '</span>';
     });
   }
 
   // ---------- Review queue (app owner only) ----------
-  var reviewList = [], reviewUrls = {};
+  var reviewList = [], reviewUrls = {}, flaggedRevs = [];
   function openReview() {
     document.getElementById('sheet-body').innerHTML = '<div id="review"><h2 id="sheet-title">Review</h2><p class="muted">Loading\u2026</p></div>';
-    if (!sheet.open) { if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', ''); }
-    sb.rpc('review_queue').then(function (res) {
+    showSheet();
+    // Flagged rink reviews come from supabase/04_reviews.sql; if that hasn't been run yet, there are none to show.
+    Promise.all([sb.rpc('review_queue'), sb.rpc('flagged_reviews')]).then(function (rs) {
+      var res = rs[0];
       if (res.error) throw res.error;
       reviewList = res.data || [];
+      flaggedRevs = rs[1].error ? [] : (rs[1].data || []);
       var paths = reviewList.filter(function (r) { return r.photo_path && r.photo_status === 'pending'; }).map(function (r) { return r.photo_path; });
       if (!paths.length) return;
       return sb.storage.from('report-photos').createSignedUrls(paths, 3600).then(function (s) {
@@ -658,9 +880,10 @@
   function drawReview() {
     var el = document.getElementById('review');
     if (!el) return;
-    var h = '<h2 id="sheet-title" style="margin:0 0 4px">Review reports and photos</h2>' +
-      '<p class="muted small" style="margin:0 0 12px">Photos stay hidden until you approve them. Reports flagged by ' + rv('flags_to_hide') + ' people are hidden until you choose.</p>';
-    if (!reviewList.length) h += '<p>All caught up. Nothing to review.</p>';
+    var h = '<h2 id="sheet-title" style="margin:0 0 4px">Review reports and reviews</h2>' +
+      '<p class="muted small" style="margin:0 0 12px">Photos stay hidden until you approve them. Reports and reviews flagged by ' + rv('flags_to_hide') + ' people are hidden until you choose.</p>';
+    if (!reviewList.length && !flaggedRevs.length) h += '<p>All caught up. Nothing to review.</p>';
+    if (reviewList.length && flaggedRevs.length) h += '<h3 class="revh">Reports and photos</h3>';
     reviewList.forEach(function (r) {
       var rk = rinks[r.rink_id], url = reviewUrls[r.photo_path];
       var flagged = r.flags > 0 && !r.reviewed;
@@ -674,7 +897,27 @@
         (flagged ? '<div class="btnrow"><button type="button" class="btn small" data-act="rvmod" data-id="' + r.id + '" data-v="0">Keep report</button>' +
           '<button type="button" class="btn small" data-act="rvmod" data-id="' + r.id + '" data-v="1">Hide report</button></div>' : '') + '</div>';
     });
+    if (flaggedRevs.length) h += '<h3 class="revh">Flagged reviews</h3>';
+    flaggedRevs.forEach(function (x) {
+      var rk = rinks[x.rink_id];
+      h += '<div class="panel rvitem"><div class="repby"><b>' + esc(x.username) + '</b> <span class="muted small">' + ago(x.updated_at) + ' at ' + esc(rk ? rk.name : x.rink_id) + '</span></div>' +
+        starRow(x.stars) + '<div class="tg">' + (x.highlights || []).map(function (k) { return '<span class="tag">' + esc(HL[k] || k) + '</span>'; }).join('') +
+        '<span class="tag wn">' + (x.hidden ? 'Hidden after ' : 'Flagged by ') + x.flags + (x.flags === 1 ? ' person' : ' people') + '</span></div>' +
+        (x.body ? '<p class="repnote">' + esc(x.body) + '</p>' : '') +
+        '<div class="btnrow"><button type="button" class="btn small" data-act="rvrev" data-id="' + x.id + '" data-v="0">Keep review</button>' +
+        '<button type="button" class="btn small" data-act="rvrev" data-id="' + x.id + '" data-v="1">Hide review</button></div></div>';
+    });
     el.innerHTML = h + '<div class="btnrow"><button type="button" class="btn" data-act="hub" data-v="main">Back to profile</button></div>';
+  }
+  function reviewRevAct(btn) {
+    var id = +btn.dataset.id, yes = btn.dataset.v === '1';
+    btn.disabled = true;
+    sb.rpc('moderate_review', { p_id: id, p_hide: yes }).then(function (res) {
+      if (res.error) { alert(res.error.message); btn.disabled = false; return; }
+      flaggedRevs = flaggedRevs.filter(function (x) { return x.id !== id; });
+      revCache = {}; statsAt = 0;
+      drawReview();
+    });
   }
   function reviewAct(btn, kind) {
     var id = +btn.dataset.id, yes = btn.dataset.v === '1', r = reviewList.filter(function (x) { return x.id === id; })[0];
@@ -794,7 +1037,7 @@
       status = '<span class="tls"><span>' + extra.join(' \u00b7 ') + '</span></span>';
     }
     return '<button type="button" class="tl ' + st + '" data-act="sess" data-i="' + s.i + '">' +
-      '<span class="tlt"><b>' + fmtClock(s.s) + '</b><small>' + fmtClock(s.e) + '</small></span><span class="tld" aria-hidden="true"></span>' +
+      '<span class="tlt"><b>' + fmtClock(s.s) + '</b><small>' + fmtClock(s.e) + '</small></span>' +
       '<span class="tlc"><span class="tlh"><b>' + esc(cleanName(s.a.name)) + '</b><span class="pill">' + esc(ages(s.amin, s.amax)) + '</span></span>' +
       '<span class="tlr">' + where + '</span>' + status + '</span></button>';
   }
@@ -872,7 +1115,7 @@
     h += weekStrip(day, t.date, 'homeday', marks);
     if (!favs.length) {
       h += '<div class="panel pick"><h3>Pick your rinks</h3><p class="muted">Save the rinks you skate at and their times show up here, like a schedule made for you.</p>' +
-        '<div class="btnrow"><button type="button" class="btn pri" data-act="hub" data-v="rinks">Choose my rinks</button><a class="btn" href="#explore">Explore</a></div></div>';
+        '<div class="btnrow"><button type="button" class="btn pri" data-act="hub" data-v="rinks">Choose my rinks</button><a class="btn" href="#rinks">Browse rinks</a></div></div>';
       var near = (byDate[day] || []).filter(function (s) { return state(s, t) !== 'past' && kindOk(s); });
       if (loc) near = near.slice().sort(function (a, b) { return (distOf(a.r) || 99) - (distOf(b.r) || 99) || a.sm - b.sm; });
       h += '<h2>' + label + (loc ? ' near you' : ' at City rinks') + '</h2>' + prefLine() +
@@ -895,10 +1138,8 @@
     showSelectedDay();
   }
 
-  // ---------- Explore: every rink's sessions, as a list or on the map ----------
-  function exHead(v) {
-    return '<div class="exhead"><h1>Explore</h1>' + seg('xview', v, { list: 'List', map: 'Map' }) + '</div>';
-  }
+  // ---------- Explore: every drop-in session, by day ----------
+  function exHead() { return '<div class="exhead"><h1>Explore</h1></div>'; }
   function xChips() {
     return '<div class="chips xchips" role="group" aria-label="Activity"><button type="button" class="chip" data-act="xkind" data-v="" aria-pressed="' + !F.kinds.length + '">All</button>' +
       Object.keys(KIND).map(function (k) {
@@ -908,7 +1149,7 @@
   function renderExplore() {
     var t = now();
     if (!F.day || F.day < t.date) F.day = t.date;
-    var h = exHead('list') +
+    var h = exHead() +
       '<div class="sticky"><input type="search" id="q" placeholder="Search rinks or activities" aria-label="Search rinks or activities" value="' + esc(F.q) + '" autocomplete="off">' + xChips() + '</div>' +
       weekStrip(F.day, t.date, 'findday') +
       '<div class="row2 xtools">' + seg('setting', F.setting, { any: 'All', outdoor: 'Outdoor', indoor: 'Indoor' }) +
@@ -952,6 +1193,73 @@
       '<span class="sr">' + esc(meta.join(' \u00b7 ')) + '</span><span class="sr">' + next + '</span></div>' + favBtn(r) + '</div>';
   }
 
+  // ---------- Rinks: every rink, with live reports and star ratings, as a list or on the map ----------
+  var RSHOW = { all: 'All', saved: '\u2665 Saved', outdoor: 'Outdoor', indoor: 'Indoor' };
+  function rinksHead(v) { return '<div class="exhead"><h1>Rinks</h1>' + seg('rview', v, { list: 'List', map: 'Map' }) + '</div>'; }
+  function renderRinks() {
+    var tester = !!(signinOn && SB_URL);
+    var h = rinksHead('list') +
+      '<div class="sticky"><input type="search" id="rq" placeholder="Search rinks or areas" aria-label="Search rinks or areas" value="' + esc(RF.q) + '" autocomplete="off">' +
+      '<div class="chips xchips rshow" role="group" aria-label="Show">' + Object.keys(RSHOW).map(function (k) {
+        return '<button type="button" class="chip" data-act="rshow" data-v="' + k + '" aria-pressed="' + (RF.show === k) + '">' + RSHOW[k] + '</button>';
+      }).join('') + '<button type="button" class="chip" data-act="rnear" aria-pressed="' + (RF.near && !!loc) + '">Near me</button></div></div>' +
+      (tester ? '<div class="win"><span>Reports from</span>' + seg('rwin', RF.win, WIN) + '</div>' : '') +
+      (RF.near && locMsg ? '<p class="muted small" role="status">' + esc(locMsg) + '</p>' : '') +
+      '<div id="rlist"></div>';
+    view.innerHTML = h + footer();
+    drawRinkList();
+    if (tester) { loadLive(); loadStats(); }
+  }
+  function drawRinkList() {
+    var el = document.getElementById('rlist');
+    if (!el) return;
+    var t = now(), q = RF.q.trim().toLowerCase(), tester = !!(signinOn && SB_URL), recent = {};
+    var list = rinkList.filter(function (r) {
+      return (!q || (r.name + ' ' + (r.address || '') + ' ' + (r.district || '')).toLowerCase().indexOf(q) !== -1) &&
+        (RF.show === 'all' || (RF.show === 'saved' ? isFav(r.id) : settingOk(r, RF.show)));
+    });
+    if (tester) list.forEach(function (r) { recent[r.id] = inWin(live.by[r.id]); });
+    var withReps = tester ? list.filter(function (r) { return recent[r.id].length; }).length : 0;
+    // Near me: closest first. Otherwise rinks with fresh reports first (newest on top), then saved rinks, then A to Z.
+    list = list.slice().sort(function (a, b) {
+      if (RF.near && loc) return (distOf(a) || 999) - (distOf(b) || 999);
+      var ra = tester && recent[a.id][0], rb = tester && recent[b.id][0];
+      if (ra || rb) return !ra ? 1 : (!rb ? -1 : new Date(rb.created_at) - new Date(ra.created_at));
+      return (isFav(b.id) - isFav(a.id)) || a.name.localeCompare(b.name);
+    });
+    var h = '<p class="rlsum">' + list.length + (list.length === 1 ? ' rink' : ' rinks') +
+      (tester && live.at ? ' \u00b7 ' + withReps + ' with reports in ' + WINLONG[RF.win] : '') + '</p>';
+    if (!list.length) {
+      h += '<p class="empty-line">' + (RF.show === 'saved' && !q ? 'You haven\u2019t saved any rinks yet. Tap the heart on a rink to save it.' : 'No rinks match. Try another search.') + '</p>';
+    }
+    var shown = list.slice(0, rkLimit);
+    h += shown.map(function (r) { return rinkCard(r, t, tester ? recent[r.id] : null); }).join('');
+    if (list.length > shown.length) h += '<div class="btnrow"><button type="button" class="btn" data-act="rkmore">Show more (' + (list.length - shown.length) + ' left)</button></div>';
+    el.innerHTML = h;
+  }
+  function rinkCard(r, t, reps) {
+    var d = distOf(r), sub = [TYPE[r.type] || 'Rink'], S = rinkStatus(r, t), n = S.n;
+    if (r.district) sub.push(r.district);
+    if (d != null) sub.push(fmtKm(d));
+    var next = !n ? '<span class="muted">No upcoming sessions' + (picked() ? ' that fit your picks' : '') + '</span>'
+      : (S.st === 'on' ? '<span class="badge on">On now</span> ' + esc(cleanName(n.a.name)) + ' until ' + fmtTime(n.e)
+        : 'Next: ' + esc(cleanName(n.a.name)) + ', ' + esc(n.d === t.date ? 'today' : dayLabel(n.d, t.date)) + ' at ' + fmtTime(n.s));
+    var h = '<div class="rcard"><div class="rctop"><div><a class="rn" href="#rink-' + encodeURIComponent(r.id) + '">' + esc(r.name) + '</a>' +
+      '<span class="sr">' + esc(sub.join(' \u00b7 ')) + '</span>' + rateLine(r.id) + '<span class="rcnext">' + next + '</span></div>' + favBtn(r) + '</div>';
+    if (reps) {
+      var x = reps[0];
+      if (x) {
+        var p = x.players || {};
+        h += '<div class="rcrep"><div class="repav sm">' + Avatar.svg(p.avatar) + '</div><div>' + tagChips(x) +
+          (x.note ? '<p class="rcnote">' + esc(x.note) + '</p>' : '') +
+          '<div class="rcmeta"><b>' + esc(p.username || 'Skater') + '</b> \u00b7 ' + esc(clockOf(x.created_at)) + ' \u00b7 ' + ago(x.created_at) + '</div></div></div>' +
+          (reps.length > 1 ? '<button type="button" class="rcmore" data-act="rinktab" data-id="' + esc(r.id) + '" data-v="reports"><span>' + (reps.length - 1) +
+            (reps.length === 2 ? ' more report' : ' more reports') + '</span><span aria-hidden="true">\u203a</span></button>' : '');
+      } else h += '<p class="rcnone">No reports in ' + WINLONG[RF.win] + '</p>';
+    }
+    return h + '</div>';
+  }
+
   // ---------- Profile: one place for saved rinks, who's skating, settings and help ----------
   var hubView = 'main', hubQ = '', hubMsg = '', hubNote = '', hubFrom = 'home', fbDraft = '', fbView = '', fbBusy = false, fbSent = '', inbox = null;
   function hubOpen() { return !!(sheet.open && document.getElementById('hub')); }
@@ -992,7 +1300,7 @@
       mrow('hub', 'rinks', HEART, 'My rinks', favs.length ? favs.length + ' saved' : 'None saved yet') +
       mrow('hub', 'prefs', ICON.sliders, 'Name, activities and age', esc(p.name) + ' \u00b7 ' + (kinds.length ? kinds.join(', ') : 'All activities') + (p.age != null ? ' \u00b7 age ' + p.age : '')) +
       (signinOn ? mrow('account', '', ICON.person, user ? 'Avatar and icebucks' : 'Sign in', user ? 'Your look, username and photo' : 'Earn icebucks, build an avatar and send rink reports') : '') +
-      (me && me.admin ? mrow('review', '', ICON.check, 'Review reports and photos', '') + mrow('hub', 'inbox', ICON.inbox, 'Feedback inbox', 'Messages sent from the app') : '') +
+      (me && me.admin ? mrow('review', '', ICON.check, 'Review reports and reviews', 'Photos, flagged reports and flagged reviews') + mrow('hub', 'inbox', ICON.inbox, 'Feedback inbox', 'Messages sent from the app') : '') +
       '</div><div class="menu">' +
       mrow('shareapp', '', ICON.share, 'Share the app', 'Send Rink Report to a friend') +
       mrow('hub', 'idea', ICON.chat, 'Send feedback', 'Ideas, likes and wishes') +
@@ -1108,7 +1416,7 @@
   function screenName(s) {
     if (!s) return '';
     if (s.indexOf('rink-') === 0) { var r = rinks[decodeURIComponent(s.slice(5))]; return r ? r.name : 'a rink page'; }
-    return { home: 'Home', explore: 'Explore', map: 'the map' }[s] || s;
+    return { home: 'Home', rinks: 'Rinks', explore: 'Explore', map: 'the map' }[s] || s;
   }
   function deviceName(ua) {
     if (!ua) return '';
@@ -1140,34 +1448,56 @@
     else done(data.url);
   }
 
-  // ---------- Rink page ----------
+  // ---------- Rink page: schedule, and (for people testing sign-in) live reports and reviews ----------
+  function rinkTabs(id, tab) {
+    var c = repCache[id], rc = revCache[id];
+    var nRep = c ? visibleReps(inWin(c.list)).length : 0;
+    var nRev = rc ? rc.list.filter(function (x) { return !x.hidden; }).length : (stats && stats[id] ? stats[id][0] : 0);
+    var o = { sched: 'Schedule', reports: 'Reports' + (nRep ? ' <small>' + nRep + '</small>' : ''), reviews: 'Reviews' + (nRev ? ' <small>' + nRev + '</small>' : '') };
+    return '<div class="seg rtabs" role="group" aria-label="Rink sections" id="rtabs">' + Object.keys(o).map(function (k) {
+      return '<button type="button" data-act="rinktab" data-id="' + esc(id) + '" data-v="' + k + '" aria-pressed="' + (tab === k) + '">' + o[k] + '</button>';
+    }).join('') + '</div>';
+  }
+  // Keeps the counts on the section buttons and the star line in step when reports, reviews or ratings arrive.
+  function refreshRinkBits(id) {
+    var h = curHash();
+    if (h.indexOf('rink-') !== 0 || decodeURIComponent(h.slice(5)) !== id) return;
+    var t = document.getElementById('rtabs'); if (t) t.outerHTML = rinkTabs(id, rinkTab[id] || 'sched');
+    var rr = document.getElementById('rrate'); if (rr) rr.innerHTML = rateLine(id, true);
+  }
   function renderRink(id) {
-    var r = rinks[id], t = now();
-    if (!r) { view.innerHTML = '<a class="back" href="#explore">\u2039 Back</a><p>That rink isn\u2019t in this week\u2019s City schedules.</p>' + footer(); return; }
-    var day = rinkDay[id] || t.date;
+    var r = rinks[id], t = now(), tester = !!(signinOn && SB_URL);
+    if (!r) { view.innerHTML = '<a class="back" href="#rinks">\u2039 Back</a><p>That rink isn\u2019t in this week\u2019s City schedules.</p>' + footer(); return; }
+    var tab = tester ? (rinkTab[id] || 'sched') : 'sched';
     var d = distOf(r);
     var facts = ['<span class="tag">' + esc(TYPE[r.type] || 'Rink') + '</span>'];
     if (r.district) facts.push('<span class="tag">' + esc(r.district) + '</span>');
     if (d != null) facts.push('<span class="tag">' + fmtKm(d) + ' away</span>');
-    var h = '<a class="back" href="#explore" data-act="back">\u2039 Back</a>' +
-      '<div class="rhead"><div><h1>' + esc(r.name) + '</h1><div class="sr">' + esc(r.address || '') + '</div></div>' + favBtn(r, true) + '</div>' +
+    var h = '<a class="back" href="#rinks" data-act="back">\u2039 Back</a>' +
+      '<div class="rhead"><div><h1>' + esc(r.name) + '</h1><div class="sr">' + esc(r.address || '') + '</div>' +
+      (tester ? '<div id="rrate">' + rateLine(id, true) + '</div>' : '') + '</div>' + favBtn(r, true) + '</div>' +
       '<div class="facts">' + facts.join('') + '</div>' +
       '<div class="btnrow"><a class="btn pri small" href="' + directions(r) + '" target="_blank" rel="noopener">Directions</a>' +
       '<a class="btn small" href="' + cityPage(r) + '" target="_blank" rel="noopener">City page</a>' +
       (r.type !== 'indoor' ? '<a class="btn small" href="' + STATUS_URL + '" target="_blank" rel="noopener">Outdoor rink closures</a>' : '') +
       '<button type="button" class="btn small" data-act="share" data-id="' + esc(r.id) + '">Share</button></div>' +
       (amenText(r) ? '<p class="small amen">' + esc(amenText(r)) + '</p>' : '') +
-      (r.ttc ? '<p class="muted small">TTC: ' + esc(r.ttc) + '</p>' : '') +
-      (signinOn && SB_URL ? reportsBlock(id) + '<h2 class="schedh">Schedule</h2>' : '') +
-      (signinOn && SB_URL ? '' : '<h2 class="schedh">Schedule</h2>');
-    var marks = {};
-    (byRink[id] || []).forEach(function (s) { marks[s.d] = 1; });
-    h += weekStrip(day, t.date, 'rinkday', marks);
-    var list = (byDate[day] || []).filter(function (s) { return s.r.id === id; });
-    h += '<h3 class="dayh">' + esc(day === t.date ? 'Today' : longDate(day)) + '</h3>' +
-      (list.length ? timeline(list, t, { hideRink: true }) : '<p class="empty-line">No drop-in sessions scheduled this day.</p>');
+      (r.ttc ? '<p class="muted small">TTC: ' + esc(r.ttc) + '</p>' : '');
+    if (tester) h += rinkTabs(id, tab);
+    if (tab === 'reports') h += reportsPane(id);
+    else if (tab === 'reviews') h += reviewsPane(id);
+    else h += (tester ? '' : '<h2 class="schedh">Schedule</h2>') + schedulePane(id, t);
     view.innerHTML = h + footer();
-    showSelectedDay();
+    if (tab === 'sched') showSelectedDay();
+    if (tester) { loadStats(); loadReports(id); loadReviews(id); }
+  }
+  function schedulePane(id, t) {
+    var day = rinkDay[id] || t.date, marks = {};
+    (byRink[id] || []).forEach(function (s) { marks[s.d] = 1; });
+    var list = (byDate[day] || []).filter(function (s) { return s.r.id === id; });
+    return '<div class="schedpane">' + weekStrip(day, t.date, 'rinkday', marks) +
+      '<h3 class="dayh">' + esc(day === t.date ? 'Today' : longDate(day)) + '</h3>' +
+      (list.length ? timeline(list, t, { hideRink: true }) : '<p class="empty-line">No drop-in sessions scheduled this day.</p>') + '</div>';
   }
 
   // ---------- Session sheet ----------
@@ -1277,11 +1607,11 @@
       }
       drawMarkers();
       loadWeather();
-      if (signinOn && SB_URL) loadMapReports();
+      loadLive(); loadStats();
       setTimeout(function () { map.invalidateSize(); }, 0);
     }, function () {
       var m = document.getElementById('mapmsg');
-      m.hidden = false; m.textContent = 'The map couldn\u2019t load. Check your connection, or use Find to browse rinks.';
+      m.hidden = false; m.textContent = 'The map couldn\u2019t load. Check your connection, or switch to List to browse rinks.';
     });
   }
   function shortDay(d, today) {
@@ -1304,7 +1634,7 @@
       if (r.lat == null || !settingOk(r, F.setting)) return;
       var S = rinkStatus(r, t);
       if (F.kinds.length && !S.n) return;
-      var rep = mapReports[r.id];
+      var rep = latestRep(r.id);
       var icon = L.divIcon({
         className: 'rpin st-' + S.st + (r.type === 'indoor' ? ' in' : ''),
         html: '<i></i>' + (S.label ? '<b>' + esc(S.label) + '</b>' : '') + (rep && rep.ice ? '<u class="ice-' + rep.ice + '"></u>' : ''),
@@ -1330,27 +1660,11 @@
     else h += '<p class="pp">Next: ' + esc(cleanName(n.a.name)) + ', ' + esc(dayName(n.d, t.date)) + ' ' + fmtTime(n.s) + '</p>';
     if (amenText(r)) h += '<p class="pp small">' + esc(amenText(r)) + '</p>';
     if (r.ttc) h += '<p class="pp small muted">TTC: ' + esc(r.ttc) + '</p>';
-    var rep = mapReports[r.id];
+    var rep = latestRep(r.id), st = stats && stats[r.id];
+    if (st && st[0]) h += '<p class="pp small">' + starRow(st[1]) + ' <b>' + (+st[1]).toFixed(1) + '</b> <span class="muted">\u00b7 ' + st[0] + (st[0] === 1 ? ' review' : ' reviews') + '</span></p>';
     if (rep) h += '<p class="pp small"><span class="muted">Report ' + esc(ago(rep.created_at)) + ':</span> ' + reportTags(rep).map(esc).join(' \u00b7 ') + '</p>';
     return h + '<p class="pp"><a href="#rink-' + encodeURIComponent(r.id) + '">See schedule</a> \u00b7 <a href="' + directions(r) + '" target="_blank" rel="noopener">Directions</a></p>' +
       '<p class="pp">' + favBtn(r, true) + '</p>';
-  }
-
-  // Latest rink report per rink in the last day (people with sign-in only, while it's being tested).
-  var mapReports = {}, mapReportsAt = 0;
-  function loadMapReports() {
-    if (Date.now() - mapReportsAt < 120000) return;
-    mapReportsAt = Date.now();
-    (sb ? Promise.resolve() : startAuth()).then(function () {
-      var since = new Date(Date.now() - 86400000).toISOString();
-      return sb.from('reports').select('rink_id,ice,crowd,open_status,hidden,created_at').gte('created_at', since).order('created_at', { ascending: false }).limit(500);
-    }).then(function (res) {
-      if (res.error) throw res.error;
-      var latest = {};
-      res.data.forEach(function (x) { if (!x.hidden && !latest[x.rink_id]) latest[x.rink_id] = x; });
-      mapReports = latest;
-      drawMarkers();
-    }, function () { mapReportsAt = 0; });
   }
 
   // Weather for Toronto from Open-Meteo (free, no account). Kept for 15 minutes.
@@ -1400,7 +1714,7 @@
   }
 
   // ---------- routing ----------
-  // Home and Explore are the two tabs; the map and rink pages sit under Explore. Old addresses still work.
+  // Three tabs: Home, Rinks (a list or the map, and each rink's page) and Explore (sessions). Old addresses still work.
   function curHash() {
     var h = location.hash.replace(/^#/, '') || 'home';
     return h === 'mine' ? 'home' : (h === 'find' ? 'explore' : h);
@@ -1419,8 +1733,8 @@
       history.replaceState(null, '', '#home'); hash = 'home';
     }
     if (hash === 'mine' || hash === 'find') { hash = curHash(); history.replaceState(null, '', '#' + hash); }
-    if (['home', 'explore', 'map'].indexOf(hash) === -1 && hash.indexOf('rink-') !== 0) hash = 'home';
-    var tab = hash === 'home' ? 'home' : 'explore';
+    if (['home', 'rinks', 'explore', 'map'].indexOf(hash) === -1 && hash.indexOf('rink-') !== 0) hash = 'home';
+    var tab = hash === 'home' || hash === 'explore' ? hash : 'rinks';
     document.querySelectorAll('.tabs a').forEach(function (a) {
       if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
@@ -1428,6 +1742,7 @@
     if (hash === 'map') { view.hidden = true; showMap(); return; }
     mapwrap.hidden = true; view.hidden = false;
     if (hash.indexOf('rink-') === 0) renderRink(decodeURIComponent(hash.slice(5)));
+    else if (hash === 'rinks') renderRinks();
     else if (hash === 'explore') renderExplore();
     else renderHome();
     window.scrollTo(0, 0);
@@ -1438,6 +1753,7 @@
     var hash = curHash();
     if (hash === 'map') drawMarkers();
     else if (hash.indexOf('rink-') === 0) renderRink(decodeURIComponent(hash.slice(5)));
+    else if (hash === 'rinks') renderRinks();
     else if (hash === 'explore') renderExplore();
     else renderHome();
   }
@@ -1455,7 +1771,7 @@
     switch (act) {
       case 'sess': openSession(+b.dataset.i); return;
       case 'closesheet': closeSheet(); return;
-      case 'back': if (history.length > 1) { e.preventDefault(); history.back(); } else { e.preventDefault(); location.hash = '#explore'; } return;
+      case 'back': e.preventDefault(); if (history.length > 1) history.back(); else location.hash = '#rinks'; return;
       case 'fav':
         toggleFav(b.dataset.id); syncFav(b.dataset.id);
         if (hubOpen()) { var hs = sheet.scrollTop; drawHub(); sheet.scrollTop = hs; }
@@ -1474,7 +1790,33 @@
           c.setAttribute('aria-pressed', String(c.dataset.v ? F.kinds.indexOf(c.dataset.v) !== -1 : !F.kinds.length));
         });
         renderResults(); return;
-      case 'xview': location.hash = b.dataset.v === 'map' ? '#map' : '#explore'; return;
+      case 'rview': location.hash = b.dataset.v === 'map' ? '#map' : '#rinks'; return;
+      case 'rshow': RF.show = b.dataset.v; saveRF(); rkLimit = 25; press('rshow', RF.show); drawRinkList(); return;
+      case 'rnear':
+        RF.near = !(RF.near && loc); saveRF(); rkLimit = 25;
+        if (RF.near && !loc) { locate(function () { if (curHash() === 'rinks') renderRinks(); }); return; }
+        b.setAttribute('aria-pressed', String(RF.near)); drawRinkList(); return;
+      case 'rwin':
+        RF.win = b.dataset.v; saveRF(); press('rwin', RF.win);
+        if (curHash() === 'rinks') drawRinkList();
+        else { var rl = document.getElementById('replist'); if (rl) drawReports(rl.dataset.rink); }
+        return;
+      case 'rkmore': rkLimit += 25; drawRinkList(); return;
+      case 'rinktab':
+        rinkTab[b.dataset.id] = b.dataset.v;
+        if (curHash() === 'rink-' + b.dataset.id) { var ry = window.scrollY; renderRink(b.dataset.id); window.scrollTo(0, ry); }
+        else location.hash = '#rink-' + encodeURIComponent(b.dataset.id);
+        return;
+      case 'revwrite': openReviewForm(b.dataset.id); return;
+      case 'rvstar': revDraft.stars = +b.dataset.v; revDraft.err = ''; drawReviewForm(); return;
+      case 'rvhl':
+        var hk = b.dataset.v, hi = revDraft.hl.indexOf(hk);
+        if (hi !== -1) revDraft.hl.splice(hi, 1); else if (revDraft.hl.length < 5) revDraft.hl.push(hk); else { revDraft.err = 'Pick up to 5 highlights.'; drawReviewForm(); return; }
+        revDraft.err = ''; drawReviewForm(); return;
+      case 'revsend': sendReview(); return;
+      case 'revdel': deleteReview(); return;
+      case 'rvflag': flagReview(b); return;
+      case 'rvrev': reviewRevAct(b); return;
       case 'sort':
         F.sort = b.dataset.v; saveFilters(); exLimit = 40;
         if (F.sort === 'close' && !loc) { locate(renderExplore); return; }
@@ -1547,7 +1889,14 @@
       if (send && !repDraft.busy) send.innerHTML = 'Send report ' + ibs('+' + estimate());
       return;
     }
+    if (e.target.id === 'revbody') {
+      revDraft.body = e.target.value;
+      var rc = document.getElementById('revcount');
+      if (rc) rc.textContent = revDraft.body.length + ' of 600 characters. Be kind and keep it about the rink.';
+      return;
+    }
     if (e.target.id === 'q') { F.q = e.target.value; exLimit = 40; renderResults(); }
+    if (e.target.id === 'rq') { RF.q = e.target.value; rkLimit = 25; drawRinkList(); }
     if (e.target.id === 'hubq') { hubQ = e.target.value; var hl = document.getElementById('hublist'); if (hl) hl.innerHTML = hubList(); }
     if (e.target.id === 'fbtext') fbDraft = e.target.value;
   });
@@ -1592,8 +1941,12 @@
       }
       // Keep "on now" and countdowns current without disturbing what the person is doing.
       setInterval(function () {
-        if (sheet.open || curHash() === 'map') return;
-        if (curHash() === 'explore') { renderResults(); return; }
+        var ch = curHash();
+        if (ch === 'map') { loadLive(); return; }
+        if (sheet.open) return;
+        if (ch === 'explore') { renderResults(); return; }
+        if (ch === 'rinks') { drawRinkList(); loadLive(); return; }
+        if (ch.indexOf('rink-') === 0 && (rinkTab[decodeURIComponent(ch.slice(5))] || 'sched') !== 'sched') return;
         var y = window.scrollY; rerender(); window.scrollTo(0, y);
       }, 60000);
     }).catch(function () {
