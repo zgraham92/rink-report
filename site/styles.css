@@ -213,7 +213,7 @@ dialog#sheet::backdrop { background: rgba(5, 12, 18, .45); }
 .ib { width: 1em; height: 1em; flex: none; }
 .phead { display: flex; align-items: center; gap: 14px; }
 .pav { width: 84px; height: 84px; border-radius: 50%; overflow: hidden; flex: none; border: 2px solid var(--ln); }
-.pav.big { width: 112px; height: 112px; }
+.pav.big { width: 136px; height: 136px; }
 .uname { font: 700 1.5rem/1.1 var(--display); overflow-wrap: anywhere; }
 .bal { margin-top: 4px; color: var(--mu); }
 .bal .ibs { color: var(--tx); }
