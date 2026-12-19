@@ -472,3 +472,6 @@ dialog#sheet::backdrop { background: rgba(5, 12, 18, .45); }
 .starpick button.on { color: var(--hi); }
 .flabel small { font-weight: 400; color: var(--mu); }
 .rshow .chip { padding: 6px 10px; }
+.leaflet-popup-content .pprev { border-top: 1px solid var(--ln); margin-top: 8px; padding-top: 2px; }
+.leaflet-popup-content .ppq { line-height: 1.35; }
+.leaflet-popup-content .linkbtn { font-size: inherit; padding: 2px 0; }
