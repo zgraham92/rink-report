@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Rink Report</title>
 <meta name="description" content="Every drop-in skate, shinny and pick-up hockey session at Toronto's City rinks, indoor and outdoor, on one timeline and map.">
-<meta name="theme-color" content="#eef4f8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0a131a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b1324" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -19,15 +19,14 @@
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="#mine">Rink Report</a>
-  <span class="tagline">Toronto drop-in skating, all in one place</span>
-  <button type="button" class="btn small acctbtn" data-act="account" hidden>Sign in</button>
-  <button type="button" class="btn small ownerbtn" data-act="owner" hidden>Change app</button>
+  <a class="brand" href="#home">Rink Report</a>
+  <button type="button" class="pbtn" data-act="hub" data-v="main" aria-label="Profile and settings"></button>
 </header>
 
 <main id="view" tabindex="-1"><p class="muted pad">Loading schedules…</p></main>
 
 <section id="mapwrap" hidden aria-label="Map of rinks">
+  <div class="exhead"><h1>Rinks</h1><div class="seg" role="group"><button type="button" data-act="rview" data-v="list" aria-pressed="false">List</button><button type="button" data-act="rview" data-v="map" aria-pressed="true">Map</button></div></div>
   <div class="maptools">
     <div class="seg" role="group" aria-label="Rink type">
       <button type="button" data-act="mapset" data-v="any">All</button>
@@ -41,9 +40,9 @@
 </section>
 
 <nav class="tabs" aria-label="Sections">
-  <a href="#mine" data-tab="mine"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>My rinks</a>
-  <a href="#find" data-tab="find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5"/></svg>Find</a>
-  <a href="#map" data-tab="map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0113 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>Map</a>
+  <a href="#home" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.2L12 4.5l8 6.7V20h-5.2v-5.6H9.2V20H4z"/></svg>Home</a>
+  <a href="#rinks" data-tab="rinks"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="6" width="17.6" height="12" rx="5"/><path d="M12 6v12"/><circle cx="12" cy="12" r="2.6"/></svg>Rinks</a>
+  <a href="#explore" data-tab="explore"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M15.6 8.4l-2 5.2-5.2 2 2-5.2z"/></svg>Explore</a>
 </nav>
 
 <dialog id="sheet" aria-labelledby="sheet-title">
