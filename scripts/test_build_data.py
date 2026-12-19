@@ -89,6 +89,11 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(by_id["1002"], ["change", "parking", "proshop", "accessible"])
         self.assertEqual(by_id["1003"], ["partacc"])
 
+    def test_rentals_and_snack_bar(self):
+        self.assertEqual(b.amenities_of(["Skate Rental Counter", "Snack Bar", "Indoor Rink"]), ["rental", "snack"])
+        self.assertEqual(b.amenities_of(["Concession Stand"]), ["snack"])
+        self.assertEqual(b.amenities_of(["Indoor Rink"]), [])
+
     def test_previous_amenities_are_kept_when_location_is_missing(self):
         rinks, _, _ = b.build(rows(DROPIN), [], [], {}, self.today, {"1001": {"amen": ["parking"]}})
         self.assertEqual(next(r for r in rinks if r["id"] == "1001")["amen"], ["parking"])

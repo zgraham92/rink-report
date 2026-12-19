@@ -61,6 +61,9 @@ AMENITY_RULES = [
     ("parking", ("Parking Lot",)),
     ("trail", ("Skate Trail",)),
     ("proshop", ("ProShop",)),
+    # The owner asked for these. They show up only for locations where the City lists one.
+    ("rental", ("Skate Rental", "Equipment Rental")),
+    ("snack", ("Snack Bar", "Concession", "Canteen", "Cafe", "Caf\u00e9", "Food Kiosk")),
 ]
 
 
@@ -120,8 +123,9 @@ def rink_type(facility_names, name=""):
 
 def amenities_of(facility_names, accessibility=None):
     """Short keys for the useful facilities at a location, in a fixed order."""
-    names = {n.lower() for n in facility_names}
-    out = [key for key, wanted in AMENITY_RULES if any(w.lower() in names for w in wanted)]
+    # Part of a name is enough ("Snack Bar - Upper Level" counts as a snack bar).
+    names = [n.lower() for n in facility_names]
+    out = [key for key, wanted in AMENITY_RULES if any(w.lower() in n for w in wanted for n in names)]
     access = (clean(accessibility) or "").lower()
     if access.startswith("fully"):
         out.append("accessible")

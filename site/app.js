@@ -95,12 +95,14 @@
   };
 
   // ---------- profiles ----------
-  // Each profile is one person on this device, with their own saved rinks, activities and (optional) age.
+  // Each profile is one person on this device, with their own saved rinks and activities.
+  // Ages are no longer asked for (the owner dropped them), so any age saved earlier is cleared.
   // Kept in this browser only: there are no accounts.
   var profiles = store.get('rr:profiles', null);
   if (!Array.isArray(profiles) || !profiles.length) {
     profiles = [{ id: 'p1', name: 'Me', age: null, favs: store.get('rr:favs', []), kinds: F.kinds.slice() }];
   }
+  profiles.forEach(function (p) { p.age = null; });
   var curId = store.get('rr:profile', profiles[0].id);
   var favs = [];
   function profile() {
@@ -185,7 +187,7 @@
     if (!user) { me = null; myPhotoUrl = null; acctView = 'main'; applySignin(); refreshAcct(); return; }
     if (before !== user.id) { me = null; pull(); loadMe(); }
   }
-  function copyProfile(p) { return { id: p.id, name: p.name, age: p.age == null ? null : p.age, favs: (p.favs || []).slice(), kinds: (p.kinds || []).slice() }; }
+  function copyProfile(p) { return { id: p.id, name: p.name, age: null, favs: (p.favs || []).slice(), kinds: (p.kinds || []).slice() }; }
   function mergeProfiles(remote, local) {
     // First sign-in on this device: keep the account's profiles and add this phone's, joining saved rinks.
     var out = remote.map(copyProfile);
@@ -257,7 +259,7 @@
         '<form id="aform"><label class="flabel" for="aemail">Email</label>' +
         '<input type="email" id="aemail" autocomplete="email" required placeholder="you@example.com">' +
         '<div class="btnrow"><button type="submit" class="btn pri">Email me a sign-in link</button><button type="button" class="btn" data-act="closesheet">Cancel</button></div></form>' +
-        '<p class="muted small" style="margin-top:14px">Signing in lets you send rink reports, earn icebucks and build your avatar. Your account stores your email and your profiles (names, ages and saved rinks). Without signing in, everything stays on this device.</p>';
+        '<p class="muted small" style="margin-top:14px">Signing in lets you send rink reports, earn icebucks and build your avatar. Your account stores your email and your profiles (names, activities and saved rinks). Without signing in, everything stays on this device.</p>';
     }
     h += '<p class="small" style="margin-top:14px"><span class="muted">Sign-in is being tested, so only you can see it.</span> <button type="button" class="linkbtn" data-act="signinoff">Hide it on this device</button></p>';
     el.innerHTML = h;
@@ -301,7 +303,6 @@
         rewardsCfg = {}; res.data.forEach(function (r) { rewardsCfg[r.action] = r.value; }); refreshAcct();
       });
     }
-    loadMyPhoto();
     return sb.rpc('my_player').then(function (res) {
       if (res.error) profMsg = 'Couldn\u2019t load your profile (' + res.error.message + ').';
       else { me = res.data; profMsg = ''; }
@@ -320,12 +321,11 @@
   function renderProfile(msg) {
     if (acctView === 'avatar' && me && me.username) return renderAvatarEditor();
     if (acctView === 'photo') return renderPhotoView();
-    var h = '<h2 id="sheet-title" style="margin:0 0 10px">Avatar and icebucks</h2>' + msg + warn(profMsg);
+    var h = '<h2 id="sheet-title" style="margin:0 0 10px">Icebucks and account</h2>' + msg + warn(profMsg);
     if (!me) return h + '<p class="muted">Loading\u2026</p>';
     h += '<div class="phead"><div class="pav">' + Avatar.svg(me.avatar, { label: 'Your avatar' }) + '</div><div>' +
       (me.username ? '<div class="uname">' + esc(me.username) + '</div>' : '<div class="uname muted">No username yet</div>') +
-      '<div class="bal">' + ibs(me.icebucks) + ' icebucks</div></div>' +
-      (myPhotoUrl ? '<button type="button" class="pmini" data-act="pview" data-v="photo" aria-label="Your profile photo, only you can see it"><img src="' + esc(myPhotoUrl) + '" alt=""></button>' : '') + '</div>';
+      '<div class="bal">' + ibs(me.icebucks) + ' icebucks</div></div></div>';
     if (!me.username || acctView === 'name') {
       h += '<form id="uform" class="panel" style="margin-top:12px"><label class="flabel" for="uname">' + (me.username ? 'New username' : 'Pick a username') + '</label>' +
         '<input type="text" id="uname" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(me.username || '') + '" placeholder="For example: ShinnyKing19">' +
@@ -334,8 +334,7 @@
         '<div class="btnrow"><button type="submit" class="btn pri">Save username</button>' + (me.username ? '<button type="button" class="btn" data-act="pview" data-v="main">Cancel</button>' : '') + '</div></form>';
     } else {
       h += '<div class="btnrow"><button type="button" class="btn pri" data-act="pview" data-v="avatar">Change my look</button>' +
-        '<button type="button" class="btn" data-act="pview" data-v="name">Edit username</button>' +
-        '<button type="button" class="btn" data-act="pview" data-v="photo">Profile photo</button></div>';
+        '<button type="button" class="btn" data-act="pview" data-v="name">Edit username</button></div>';
     }
     if (me.admin) h += '<div class="btnrow"><button type="button" class="btn" data-act="review">Review reports, photos and reviews</button></div>';
     h += '<h3 style="margin-top:18px">Earn icebucks</h3><ul class="earn">' +
@@ -801,13 +800,14 @@
       }
       drawReviews(id);
     }).catch(function (err) {
+      if (revPending[id]) { revPending[id] = 'failed'; refreshPopup(id); }
       var el = document.getElementById('revlist');
       if (el && el.dataset.rink === id) el.innerHTML = '<p class="muted small">Reviews couldn\u2019t load: ' + esc(errText(err)) + '</p>';
     });
   }
   function reviewsPane(id) { return '<div id="revlist" data-rink="' + esc(id) + '"><p class="muted small">Loading reviews\u2026</p></div>'; }
   function drawReviews(id) {
-    refreshRinkBits(id);
+    refreshRinkBits(id); delete revPending[id]; refreshPopup(id);
     var el = document.getElementById('revlist'), c = revCache[id];
     if (!el || el.dataset.rink !== id || !c) return;
     var vis = c.list.filter(function (x) { return !x.hidden; }), mine = c.list.filter(function (x) { return x.mine; })[0], h = '';
@@ -1348,8 +1348,8 @@
     var kinds = F.kinds.map(function (k) { return KSHORT[k]; });
     h += '<div class="menu">' +
       mrow('hub', 'rinks', HEART, 'My rinks', favs.length ? favs.length + ' saved' : 'None saved yet') +
-      mrow('hub', 'prefs', ICON.sliders, 'Name, activities and age', esc(p.name) + ' \u00b7 ' + (kinds.length ? kinds.join(', ') : 'All activities') + (p.age != null ? ' \u00b7 age ' + p.age : '')) +
-      (signinOn ? mrow('account', '', ICON.person, user ? 'Avatar and icebucks' : 'Sign in', user ? 'Your look, username and photo' : 'Earn icebucks, build an avatar and send rink reports') : '') +
+      mrow('hub', 'prefs', ICON.person, 'My skater', (signed ? 'Your look, ' : '') + esc(p.name) + ' \u00b7 ' + (kinds.length ? kinds.join(', ') : 'All activities')) +
+      (signinOn && !user ? mrow('account', '', ICON.person, 'Sign in', 'Earn icebucks, build an avatar and send rink reports') : '') +
       (me && me.admin ? mrow('review', '', ICON.check, 'Review reports and reviews', 'Photos, flagged reports and flagged reviews') + mrow('hub', 'inbox', ICON.inbox, 'Feedback inbox', 'Messages sent from the app') : '') +
       '</div><div class="menu">' +
       mrow('shareapp', '', ICON.share, 'Share the app', 'Send Rink Report to a friend') +
@@ -1382,10 +1382,21 @@
       (locMsg ? '<p class="muted small" role="status">' + esc(locMsg) + '</p>' : '') +
       '<div id="hublist">' + hubList() + '</div>';
   }
+  // "My skater": the avatar, username and icebucks (when signed in) sit on top of the name and activities form.
+  function skaterCard() {
+    if (!(user && me)) return '';
+    if (!me.username) return '<div class="btnrow" style="margin-bottom:8px"><button type="button" class="btn pri" data-act="account">Pick a username and build your avatar</button></div>';
+    return '<div class="phead"><div class="pav">' + Avatar.svg(me.avatar, { label: 'Your avatar' }) + '</div><div>' +
+      '<div class="uname">' + esc(me.username) + '</div><div class="bal">' + ibs(me.icebucks) + ' icebucks</div></div></div>' +
+      '<div class="btnrow"><button type="button" class="btn pri" data-act="pview" data-v="avatar">Change my look</button>' +
+      '<button type="button" class="btn" data-act="pview" data-v="name">Edit username</button>' +
+      '<button type="button" class="btn" data-act="account">Icebucks and sign-out</button></div>' +
+      (profiles.length > 1 ? '<p class="muted small" style="margin:14px 0 0">The name below is for this phone\u2019s Who\u2019s skating list.</p>' : '') + '<div style="height:14px"></div>';
+  }
   function hubPrefs(isNew) {
     var p = isNew ? { name: '', age: null, kinds: [] } : profile();
-    return HUBBACK + '<h2 id="sheet-title">' + (isNew ? 'Add someone' : 'Name, activities and age') + '</h2>' +
-      (isNew ? '<p class="muted small" style="margin:2px 0 12px">Each person gets their own saved rinks and activities, so a family can share one phone. Kept on this phone only.</p>' : '') +
+    return HUBBACK + '<h2 id="sheet-title">' + (isNew ? 'Add someone' : 'My skater') + '</h2>' +
+      (isNew ? '<p class="muted small" style="margin:2px 0 12px">Each person gets their own saved rinks and activities, so a family can share one phone. Kept on this phone only.</p>' : skaterCard()) +
       '<form id="pform" data-new="' + (isNew ? 1 : 0) + '">' +
       '<label class="flabel" for="pname">Name</label>' +
       '<input type="text" id="pname" maxlength="24" autocomplete="off" required value="' + esc(p.name) + '" placeholder="For example: Sam">' +
@@ -1393,17 +1404,13 @@
       Object.keys(KIND).map(function (k) {
         return '<button type="button" class="chip" data-act="pkind" data-v="' + k + '" aria-pressed="' + ((p.kinds || []).indexOf(k) !== -1) + '">' + KIND[k] + '</button>';
       }).join('') + '</div><p class="muted small" style="margin:4px 0 0">Pick none to see everything.</p>' +
-      '<label class="flabel" for="page" style="margin-top:14px">Age (optional)</label>' +
-      '<input type="number" id="page" inputmode="numeric" min="1" max="99" value="' + (p.age != null ? p.age : '') + '" style="max-width:8rem">' +
-      '<p class="muted small" style="margin:4px 0 0">With an age, only sessions open to that age show up.</p>' +
       '<div class="btnrow"><button type="submit" class="btn pri">' + (isNew ? 'Add' : 'Save') + '</button><button type="button" class="btn" data-act="hub" data-v="main">Cancel</button></div></form>' +
       (!isNew && profiles.length > 1 ? '<p style="margin-top:18px"><button type="button" class="btn small" data-act="pdel">Remove ' + esc(p.name) + ' from this phone</button></p>' : '');
   }
   function saveProfileForm(form) {
     var name = document.getElementById('pname').value.trim().slice(0, 24);
     if (!name) { document.getElementById('pname').focus(); return; }
-    var raw = document.getElementById('page').value.trim(), age = raw === '' ? null : Math.round(+raw);
-    if (age != null && !(age >= 1 && age <= 99)) age = null;
+    var age = null;
     var kinds = Array.prototype.map.call(form.querySelectorAll('[data-act="pkind"][aria-pressed="true"]'), function (b) { return b.dataset.v; });
     if (form.dataset.new === '1') {
       var p = { id: 'p' + Date.now().toString(36), name: name, age: age, favs: [], kinds: kinds };
@@ -1679,7 +1686,7 @@
   function drawMarkers() {
     if (!map) return;
     var t = now();
-    layer.clearLayers();
+    layer.clearLayers(); pins = {};
     rinkList.forEach(function (r) {
       if (r.lat == null || !settingOk(r, F.setting)) return;
       var S = rinkStatus(r, t);
@@ -1692,6 +1699,7 @@
       });
       var m = L.marker([r.lat, r.lng], { icon: icon, title: r.name, zIndexOffset: { on: 900, today: 600, later: 300, none: 0 }[S.st] });
       m.bindPopup(function () { return rinkPopup(r); }, { maxWidth: 280, autoPanPaddingTopLeft: [10, 125], autoPanPaddingBottomRight: [10, 20] });
+      pins[r.id] = m;
       layer.addLayer(m);
     });
     if (loc) {
@@ -1699,9 +1707,30 @@
       meMarker = L.circleMarker([loc.lat, loc.lng], { radius: 7, weight: 3, color: '#fff', fillColor: '#2f80ed', fillOpacity: 1 }).addTo(map).bindPopup('You are here');
     }
   }
-  var AMEN = { washroom: 'Washrooms', change: 'Change rooms', house: 'Fieldhouse', parking: 'Parking', trail: 'Skating trail', proshop: 'Pro shop', accessible: 'Accessible', partacc: 'Partly accessible' };
+  var AMEN = { washroom: 'Washrooms', change: 'Change rooms', house: 'Fieldhouse', parking: 'Parking', trail: 'Skating trail', proshop: 'Pro shop', rental: 'Skate rentals', snack: 'Snack bar', accessible: 'Accessible', partacc: 'Partly accessible' };
   function amenText(r) {
     return (r.amen || []).map(function (k) { return AMEN[k]; }).filter(Boolean).join(' \u00b7 ');
+  }
+  // Reviews in a map pin's popup: the star line, the two newest reviews and a way to read or write more.
+  var pins = {}, revPending = {};
+  function popupReviews(id) {
+    var c = revCache[id], st = stats && stats[id];
+    if (!c && !revPending[id]) { revPending[id] = true; loadReviews(id); }
+    var vis = c ? c.list.filter(function (x) { return !x.hidden; }) : [];
+    if (c && !vis.length) return '<p class="pp small"><span class="muted">No reviews yet.</span> <button type="button" class="linkbtn" data-act="revwrite" data-id="' + esc(id) + '">Write the first</button></p>';
+    var h = '<div class="pprev">';
+    if (st && st[0]) h += '<p class="pp small">' + starRow(st[1]) + ' <b>' + (+st[1]).toFixed(1) + '</b> <span class="muted">\u00b7 ' + st[0] + (st[0] === 1 ? ' review' : ' reviews') + '</span></p>';
+    if (!c) return h + '<p class="pp small muted">' + (revPending[id] === 'failed' ? 'Reviews couldn\u2019t load.' : 'Loading reviews\u2026') + '</p></div>';
+    vis.slice().sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); }).slice(0, 2).forEach(function (x) {
+      var said = x.body ? (x.body.length > 90 ? x.body.slice(0, 88).trim() + '\u2026' : x.body) : (x.highlights || []).filter(function (k) { return HL[k]; }).map(function (k) { return HL[k]; }).join(', ');
+      h += '<p class="pp small ppq">' + starRow(x.stars) + ' <span class="muted">' + esc(x.username || 'Skater') + '</span>' + (said ? '<br>' + esc(said) : '') + '</p>';
+    });
+    return h + '<p class="pp small"><button type="button" class="linkbtn" data-act="rinktab" data-id="' + esc(id) + '" data-v="reviews">Read all reviews</button> \u00b7 ' +
+      '<button type="button" class="linkbtn" data-act="revwrite" data-id="' + esc(id) + '">Write one</button></p></div>';
+  }
+  function refreshPopup(id) {
+    var m = pins[id];
+    if (m && m.isPopupOpen && m.isPopupOpen()) m.getPopup().update();
   }
   function rinkPopup(r) {
     var t = now(), S = rinkStatus(r, t), n = S.n, h = '<b>' + esc(r.name) + '</b><br><span class="muted">' + esc(TYPE[r.type] || 'Rink') + (distOf(r) != null ? ', ' + fmtKm(distOf(r)) : '') + '</span>';
@@ -1710,8 +1739,8 @@
     else h += '<p class="pp">Next: ' + esc(cleanName(n.a.name)) + ', ' + esc(dayName(n.d, t.date)) + ' ' + fmtTime(n.s) + '</p>';
     if (amenText(r)) h += '<p class="pp small">' + esc(amenText(r)) + '</p>';
     if (r.ttc) h += '<p class="pp small muted">TTC: ' + esc(r.ttc) + '</p>';
-    var rep = latestRep(r.id), st = stats && stats[r.id];
-    if (st && st[0]) h += '<p class="pp small">' + starRow(st[1]) + ' <b>' + (+st[1]).toFixed(1) + '</b> <span class="muted">\u00b7 ' + st[0] + (st[0] === 1 ? ' review' : ' reviews') + '</span></p>';
+    var rep = latestRep(r.id);
+    if (signinOn && SB_URL) h += popupReviews(r.id);
     if (rep) h += '<p class="pp small"><span class="muted">Report ' + esc(ago(rep.created_at)) + ':</span> ' + reportTags(rep).map(esc).join(' \u00b7 ') + '</p>';
     return h + '<p class="pp"><a href="#rink-' + encodeURIComponent(r.id) + '">See schedule</a> \u00b7 <a href="' + directions(r) + '" target="_blank" rel="noopener">Directions</a></p>' +
       '<p class="pp">' + favBtn(r, true) + '</p>';
