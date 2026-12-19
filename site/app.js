@@ -1223,23 +1223,36 @@
     if (s.a.unsup) extra.push('Unsupervised');
     if (!opts.hideRink && s.r.type === 'outdoor') extra.push('Outdoor');
     var where = opts.hideRink ? esc(KIND[s.a.kind]) : esc(s.r.name) + (d != null ? ' \u00b7 ' + fmtKm(d) : '');
-    var status = '', shut = st !== 'past' && s.d === t.date ? closedAt(s.r.id) : [];
-    if (shut.length) extra.unshift('<span class="badge bad">' + esc(closedWords(s.r, shut[0])) + '</span>');
-    if (st === 'on') {
+    // City closures and notices mark the card itself (red for closed, amber for a notice), so a closed rink's times stay in view.
+    var today = s.d === t.date, cl = st !== 'past' ? closuresAt(s.r.id) : [], shut = cl.filter(function (c) { return c.closed; });
+    var note = shut[0] || cl[0], flag = '';
+    if (note) {
+      var why = note.reason || note.note || '';
+      flag = '<span class="tlx ' + (shut.length ? 'bad' : 'wn') + '"><b>' +
+        (shut.length ? esc(closedWords(s.r, shut[0])) + (today ? '' : ' as of today') : 'City notice') + '</b>' +
+        (why ? '<span>' + esc(why) + '</span>' : '') + '</span>';
+    }
+    var isShut = shut.length && today;
+    var status = '';
+    if (isShut) {
+      status = extra.length ? '<span class="tls"><span>' + extra.join(' \u00b7 ') + '</span></span>' : '';
+    } else if (st === 'on') {
       var pct = Math.max(3, Math.min(100, Math.round((t.min - s.sm) / Math.max(1, s.em - s.sm) * 100)));
-      status = (shut.length ? '<span class="tls">' + extra[0] + '</span>' : '') + '<span class="tls"><b>In progress</b><span>Ends in ' + until(s.em - t.min) + '</span></span>' +
+      status = '<span class="tls"><b>In progress</b><span>Ends in ' + until(s.em - t.min) + '</span></span>' +
         '<span class="bar" aria-hidden="true"><i style="width:' + pct + '%"></i></span>';
     } else if (st === 'past') {
       status = '<span class="tls"><span>Finished</span></span>';
-    } else if (s.d === t.date) {
+    } else if (today) {
       status = '<span class="tls"><b class="soon">Starts in ' + until(s.sm - t.min) + '</b>' + (extra.length ? '<span>' + extra.join(' \u00b7 ') + '</span>' : '') + '</span>';
     } else if (extra.length) {
       status = '<span class="tls"><span>' + extra.join(' \u00b7 ') + '</span></span>';
     }
-    return '<button type="button" class="tl ' + st + '" data-act="sess" data-i="' + s.i + '">' +
-      '<span class="tlt"><b>' + fmtClock(s.s) + '</b><small>' + fmtClock(s.e) + '</small></span>' +
+    var o = Object.assign({ repShown: {} }, opts, isShut ? { ask: false } : {});
+    return '<button type="button" class="tl ' + st + (isShut ? ' shut' : (shut.length ? ' shutsoon' : (note ? ' notice' : ''))) + '" data-act="sess" data-i="' + s.i + '"' +
+      (isShut ? ' aria-label="' + esc(cleanName(s.a.name) + ' at ' + s.r.name + ', ' + fmtClock(s.s) + ': rink closed by the City') + '"' : '') + '>' +
+      '<span class="tlt"><b>' + fmtClock(s.s) + '</b><small>' + fmtClock(s.e) + '</small>' + (isShut ? '<em>Closed</em>' : '') + '</span>' +
       '<span class="tlc"><span class="tlh"><b>' + esc(cleanName(s.a.name)) + '</b><span class="pill">' + esc(ages(s.amin, s.amax)) + '</span></span>' +
-      '<span class="tlr">' + where + '</span>' + status + tlReports(s, t, opts || { repShown: {} }) + '</span></button>';
+      '<span class="tlr">' + where + '</span>' + flag + status + tlReports(s, t, o) + '</span></button>';
   }
   function timeline(list, t, opts) {
     var o = Object.assign({ repShown: {} }, opts || {});
@@ -1363,14 +1376,9 @@
     return '<div class="closures' + (closedAt(id).length ? ' isclosed' : '') + '"><h3>City notices</h3><ul class="cls">' +
       list.map(function (c) { return clItem(c, false); }).join('') + '</ul>' + clSource() + '</div>';
   }
-  // Home: notices at saved rinks only. Other rinks' notices show on their own pages and as a badge in the Rinks list.
+  // Home: closures and notices show on each session card, not as a banner. Only say so when they couldn't be checked.
   function homeClosures() {
-    if (!favs.length) return '';
-    if (!closures.at) return staleClosures();
-    var mine = closures.list.filter(function (c) { return isFav(c.id); });
-    if (!mine.length) return '';
-    return '<div class="closures' + (mine.some(function (c) { return c.closed; }) ? ' isclosed' : '') + '"><h3>City notices at your rinks</h3><ul class="cls">' +
-      mine.map(function (c) { return clItem(c, true); }).join('') + '</ul>' + clSource() + '</div>';
+    return favs.length && !closures.at ? staleClosures() : '';
   }
   function clBadge(r) {
     var c = closedAt(r.id);
