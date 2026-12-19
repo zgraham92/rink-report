@@ -21,14 +21,22 @@ DROPIN = """Location ID,Course_ID,Course Title,Section,Age Min,Age Max,Start Hou
 1002,5,Lane Swim,Swim - Lane,6,None,7,0,8,0,2026-12-01,2027-03-01,Friday
 1003,6,Shinny: Child with Caregiver,Skate - Shinny,0,12,15,0,16,0,2026-12-01,2027-03-01,Monday
 """
-LOCATIONS = """Location ID,Location Name,District,Street No,Street No Suffix,Street Name,Street Type,Street Direction,TTC Information
-1001,Greenwood Park,Toronto East York,150,,Greenwood,Ave,,Bus 31
-1002,Example Arena,North York,25,A,Example,Rd,W,
-1003,Example Community Centre,Scarborough,9,,Sample,St,,
+LOCATIONS = """Location ID,Location Name,District,Street No,Street No Suffix,Street Name,Street Type,Street Direction,TTC Information,Accessibility
+1001,Greenwood Park,Toronto East York,150,,Greenwood,Ave,,Bus 31,None
+1002,Example Arena,North York,25,A,Example,Rd,W,,Fully Accessible
+1003,Example Community Centre,Scarborough,9,,Sample,St,,,Partially Accessible
 """
 FACILITIES = """Location ID,Facility Type (Display Name)
 1001,Outdoor Rink
+1001,Skate Trail
+1001,Washroom Facility
+1001,Fieldhouse
+1001,Playground
 1002,Indoor Rink
+1002,Dressing Room
+1002,Change Room Facility
+1002,Parking Lot
+1002,ProShop
 1003,Indoor Rink
 1003,Outdoor Rink
 """
@@ -74,6 +82,16 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(by_id["1002"]["address"], "25A Example Rd W")
         self.assertEqual(by_id["1001"]["district"], "Toronto and East York")
         self.assertEqual((by_id["1001"]["lat"], by_id["1002"]["lat"]), (43.67, None))
+
+    def test_amenities(self):
+        by_id = {r["id"]: r["amen"] for r in self.rinks}
+        self.assertEqual(by_id["1001"], ["washroom", "house", "trail"])
+        self.assertEqual(by_id["1002"], ["change", "parking", "proshop", "accessible"])
+        self.assertEqual(by_id["1003"], ["partacc"])
+
+    def test_previous_amenities_are_kept_when_location_is_missing(self):
+        rinks, _, _ = b.build(rows(DROPIN), [], [], {}, self.today, {"1001": {"amen": ["parking"]}})
+        self.assertEqual(next(r for r in rinks if r["id"] == "1001")["amen"], ["parking"])
 
     def test_rink_type_without_rink_facility(self):
         self.assertEqual(b.rink_type(["Playground"], "College Park"), "outdoor")

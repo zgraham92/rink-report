@@ -53,6 +53,15 @@ TAG_RULES = [
     ("pride", "Pride"),
     ("adapted", "Adapted"),
 ]
+# City facility names (Facilities.csv) that are worth knowing about before you go.
+AMENITY_RULES = [
+    ("washroom", ("Washroom Facility",)),
+    ("change", ("Change Room Facility", "Dressing Room")),
+    ("house", ("Fieldhouse",)),
+    ("parking", ("Parking Lot",)),
+    ("trail", ("Skate Trail",)),
+    ("proshop", ("ProShop",)),
+]
 
 
 # ---------- helpers ----------
@@ -107,6 +116,18 @@ def rink_type(facility_names, name=""):
     # Skating with no rink listed: City arenas always list an indoor rink, so this is
     # almost always a park, square or trail rink.
     return "indoor" if re.search(r"arena|gardens", (name or "").lower()) else "outdoor"
+
+
+def amenities_of(facility_names, accessibility=None):
+    """Short keys for the useful facilities at a location, in a fixed order."""
+    names = {n.lower() for n in facility_names}
+    out = [key for key, wanted in AMENITY_RULES if any(w.lower() in names for w in wanted)]
+    access = (clean(accessibility) or "").lower()
+    if access.startswith("fully"):
+        out.append("accessible")
+    elif access.startswith("partial"):
+        out.append("partacc")
+    return out
 
 
 def expand_dates(first, last, weekday_name, start, end):
@@ -214,6 +235,8 @@ def build(dropin_rows, location_rows, facility_rows, coords, today, previous_rin
             "lng": point[1] if point else None,
             "type": rtype,
             "ttc": clean(loc.get("TTC Information")) or previous.get(lid, {}).get("ttc"),
+            "amen": (amenities_of(fac, loc.get("Accessibility")) if (fac or loc)
+                     else previous.get(lid, {}).get("amen", [])),
         })
     return rinks, acts, rows
 
