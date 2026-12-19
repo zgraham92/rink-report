@@ -155,7 +155,7 @@
   function applySignin() {
     // Admins get an "Edit" link by a rink's amenities, so redraw it when that changes.
     var isAdmin = !!(me && me.admin && sb);
-    if (isAdmin !== wasAdmin) { wasAdmin = isAdmin; refreshAmen(); }
+    if (isAdmin !== wasAdmin) { wasAdmin = isAdmin; refreshAmen(); drawEvents(); }
     if (!pBtn) return;
     var av = user && me && window.Avatar;
     var html = av ? Avatar.svg(me.avatar) : ICON.person;
@@ -558,8 +558,9 @@
     if (sheet.open) { live.pending = true; return; }
     live.pending = false;
     var h = curHash(), y = window.scrollY;
-    if (h === 'explore') renderResults();
-    else if (h === 'home' || (h.indexOf('rink-') === 0 && (rinkTab[decodeURIComponent(h.slice(5))] || 'sched') === 'sched')) { rerender(); window.scrollTo(0, y); }
+    if (h === 'community') drawLatest();
+    else if (h === 'home' && homeView() === 'all') renderResults();
+    else if ((h === 'home' && homeView() === 'mine') || (h.indexOf('rink-') === 0 && (rinkTab[decodeURIComponent(h.slice(5))] || 'sched') === 'sched')) { rerender(); window.scrollTo(0, y); }
   }
   function latestRep(id) { return (live.by[id] || [])[0] || null; }
 
@@ -1397,22 +1398,34 @@
     var n = profile().name;
     return n && n !== 'Me' ? n : '';
   }
+  // Home shows "My rinks" (saved rinks) or "All rinks" (every drop-in session in the city, with search and filters).
+  var HV = store.get('rr:homeview', null);
+  function homeView() { return HV === 'mine' || HV === 'all' ? HV : (favs.length ? 'mine' : 'all'); }
   function renderHome() {
     var t = now();
     if (!homeDay || homeDay < t.date) homeDay = t.date;
-    var day = homeDay, label = dayLabel(day, t.date), name = helloName();
-    var h = '<div class="hello"><p class="hdate">' + esc(longDate(t.date)) + '</p><h1>' + greeting() + (name ? ', ' + esc(name) : '') + '</h1></div>';
+    var day = homeDay, label = dayLabel(day, t.date), name = helloName(), hv = homeView();
+    var h = '<div class="hello"><p class="hdate">' + esc(longDate(t.date)) + '</p><h1>' + greeting() + (name ? ', ' + esc(name) : '') + '</h1></div>' +
+      '<div class="hvbar">' + seg('hview', hv, { mine: 'My rinks', all: 'All rinks' }) + '</div>';
     var marks = {};
-    favs.forEach(function (id) { (byRink[id] || []).forEach(function (s) { if (kindOk(s)) marks[s.d] = 1; }); });
+    if (hv === 'mine') favs.forEach(function (id) { (byRink[id] || []).forEach(function (s) { if (kindOk(s)) marks[s.d] = 1; }); });
     h += weekStrip(day, t.date, 'homeday', marks);
+    if (hv === 'all') {
+      h += '<div class="sticky"><input type="search" id="q" placeholder="Search activities or rinks" aria-label="Search activities or rinks" value="' + esc(F.q) + '" autocomplete="off">' + xChips() + '</div>' +
+        '<div class="row2 xtools">' + seg('setting', F.setting, { any: 'All', outdoor: 'Outdoor', indoor: 'Indoor' }) +
+        seg('sort', F.sort, { soon: 'Soonest', close: 'Near me' }) + '</div>' +
+        (locMsg ? '<p class="muted small" role="status">' + esc(locMsg) + '</p>' : '') +
+        '<div id="results"></div>';
+      view.innerHTML = h + footer();
+      showSelectedDay();
+      renderResults();
+      loadLive();
+      return;
+    }
     h += homeClosures();
     if (!favs.length) {
       h += '<div class="panel pick"><h3>Pick your rinks</h3><p class="muted">Save the rinks you skate at and their times show up here, like a schedule made for you.</p>' +
-        '<div class="btnrow"><button type="button" class="btn pri" data-act="hub" data-v="rinks">Choose my rinks</button><a class="btn" href="#rinks">Browse rinks</a></div></div>';
-      var near = (byDate[day] || []).filter(function (s) { return state(s, t) !== 'past' && kindOk(s); });
-      if (loc) near = near.slice().sort(function (a, b) { return (distOf(a.r) || 99) - (distOf(b.r) || 99) || a.sm - b.sm; });
-      h += '<h2>' + label + (loc ? ' near you' : ' at City rinks') + '</h2>' + prefLine() +
-        (near.length ? timeline(near.slice(0, 8), t) : '<p class="empty-line">Nothing scheduled.</p>');
+        '<div class="btnrow"><button type="button" class="btn pri" data-act="hub" data-v="rinks">Choose my rinks</button><button type="button" class="btn" data-act="hview" data-v="all">See every rink\u2019s times</button></div></div>';
     } else {
       var list = (byDate[day] || []).filter(function (s) { return isFav(s.r.id) && kindOk(s); });
       var past = list.filter(function (s) { return state(s, t) === 'past'; });
@@ -1423,7 +1436,7 @@
       if (past.length) h += '<details class="more"><summary>Earlier today (' + past.length + ')</summary>' + timeline(past, t) + '</details>';
     }
     var nd = addDays(day, 1);
-    if (nd <= addDays(t.date, 13)) {
+    if (favs.length && nd <= addDays(t.date, 13)) {
       h += '<button type="button" class="nextday" data-act="homeday" data-d="' + nd + '"><span><small>That\u2019s everything ' + (day === t.date ? 'today' : 'for ' + label) + '</small>' +
         '<b>See ' + (nd === addDays(t.date, 1) ? 'tomorrow' : weekdayName(nd)) + '</b></span><span class="chev" aria-hidden="true">\u203a</span></button>';
     }
@@ -1432,60 +1445,192 @@
     loadLive();
   }
 
-  // ---------- Explore: every drop-in session, by day ----------
-  function exHead() { return '<div class="exhead"><h1>Explore</h1></div>'; }
+  // ---------- Home, "All rinks": every drop-in session in the city on the chosen day ----------
   function xChips() {
     return '<div class="chips xchips" role="group" aria-label="Activity"><button type="button" class="chip" data-act="xkind" data-v="" aria-pressed="' + !F.kinds.length + '">All</button>' +
       Object.keys(KIND).map(function (k) {
         return '<button type="button" class="chip" data-act="xkind" data-v="' + k + '" aria-pressed="' + (F.kinds.indexOf(k) !== -1) + '">' + KSHORT[k] + '</button>';
       }).join('') + '</div>';
   }
-  function renderExplore() {
-    var t = now();
-    if (!F.day || F.day < t.date) F.day = t.date;
-    var h = exHead() +
-      '<div class="sticky"><input type="search" id="q" placeholder="Search rinks or activities" aria-label="Search rinks or activities" value="' + esc(F.q) + '" autocomplete="off">' + xChips() + '</div>' +
-      weekStrip(F.day, t.date, 'findday') +
-      '<div class="row2 xtools">' + seg('setting', F.setting, { any: 'All', outdoor: 'Outdoor', indoor: 'Indoor' }) +
-      seg('sort', F.sort, { soon: 'Soonest', close: 'Near me' }) + '</div>' +
-      (locMsg ? '<p class="muted small" role="status">' + esc(locMsg) + '</p>' : '') +
-      '<div id="results"></div>';
-    view.innerHTML = h + footer();
-    showSelectedDay();
-    renderResults();
-    loadLive();
-  }
   function renderResults() {
     var t = now(), el = document.getElementById('results');
     if (!el) return;
-    var q = F.q.trim().toLowerCase(), h = '';
-    if (q) {
-      var rs = rinkList.filter(function (r) { return settingOk(r, F.setting) && (r.name + ' ' + (r.address || '') + ' ' + (r.district || '')).toLowerCase().indexOf(q) !== -1; });
-      if (rs.length) {
-        h += '<h2 class="xh">Rinks <small>' + rs.length + '</small></h2><div class="list">' + rs.slice(0, 6).map(function (r) { return rinkRow(r, t); }).join('') + '</div>' +
-          (rs.length > 6 ? '<p class="muted small">Keep typing to narrow it down.</p>' : '');
-      }
-    }
-    var list = (byDate[F.day] || []).filter(function (s) {
+    var day = homeDay || t.date, q = F.q.trim().toLowerCase();
+    var list = (byDate[day] || []).filter(function (s) {
       return state(s, t) !== 'past' && kindOk(s) && settingOk(s.r, F.setting) && textOk(s, q);
     });
     if (F.sort === 'close' && loc) list = list.slice().sort(function (a, b) { return (distOf(a.r) || 999) - (distOf(b.r) || 999) || a.sm - b.sm; });
     var shown = list.slice(0, exLimit);
-    h += '<h2 class="xh">' + (F.day === t.date ? 'Still to come today' : esc(longDate(F.day))) + ' <small>' + list.length + '</small></h2>' +
-      (profile().age != null ? prefLine() : '') +
+    var h = '<h2 class="xh">' + (day === t.date ? 'Still to come today' : esc(longDate(day))) + ' <small>' + list.length + '</small></h2>' +
       (F.sort === 'close' && !loc ? '<p class="muted small">Turn on your location to sort by distance.</p>' : '') +
       (shown.length ? timeline(shown, t) : '<p class="empty-line">Nothing matches. Try another day or activity.</p>') +
       (list.length > shown.length ? '<div class="btnrow"><button type="button" class="btn" data-act="more">Show more (' + (list.length - shown.length) + ' left)</button></div>' : '');
     el.innerHTML = h;
   }
-  function rinkRow(r, t) {
-    var n = nextFor(r, t, true), d = distOf(r);
-    var meta = [TYPE[r.type] || 'Rink'];
-    if (d != null) meta.push(fmtKm(d));
-    if (r.district) meta.push(r.district);
-    var next = n ? 'Next: ' + esc(cleanName(n.a.name)) + ', ' + esc(n.d === t.date ? 'today' : dayLabel(n.d, t.date)) + ' at ' + fmtTime(n.s) : 'No upcoming sessions' + (picked() ? ' that fit your picks' : '');
-    return '<div class="rrow"><div><a class="rn" href="#rink-' + encodeURIComponent(r.id) + '">' + esc(r.name) + '</a>' +
-      '<span class="sr">' + esc(meta.join(' \u00b7 ')) + '</span><span class="sr">' + next + '</span></div>' + favBtn(r) + '</div>';
+
+  // ---------- Community: events, the icebucks leaderboard and the latest reports ----------
+  // Events are posted by admins (supabase/06_community.sql) and shown to everyone, signed in or not.
+  // The last copy is kept on the phone. The leaderboard and reports show where reports do (devices that opened #signin).
+  var events = store.get('rr:events', []), evAt = 0, evDraft = null;
+  var lbPeriod = 'week', lb = { week: null, all: null }, lbAt = { week: 0, all: 0 };
+  function evEnd(ev) { return ev.ends_at ? new Date(ev.ends_at).getTime() : new Date(ev.starts_at).getTime() + 3 * 3600000; }
+  function upcomingEvents() {
+    var n = Date.now();
+    return (events || []).filter(function (ev) { return evEnd(ev) > n; })
+      .sort(function (a, b) { return new Date(a.starts_at) - new Date(b.starts_at); });
+  }
+  function loadEvents(force) {
+    if (!SB_URL || !SB_KEY || (!force && Date.now() - evAt < 300000)) return;
+    evAt = Date.now();
+    fetch(SB_URL + '/rest/v1/events?select=id,title,rink_id,place,starts_at,ends_at,details,link&order=starts_at.asc&limit=100',
+      { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } })
+      .then(function (res) { if (!res.ok) throw new Error(res.status); return res.json(); })
+      .then(function (rows) {
+        if (JSON.stringify(rows) === JSON.stringify(events)) return;
+        events = rows; store.set('rr:events', rows);
+        drawEvents();
+      }, function () { evAt = Date.now() - 240000; });
+  }
+  // "Sat, Dec 20 · 6:00 PM to 8:00 PM"
+  function evWhen(ev) {
+    var a = torTime(ev.starts_at), w = a.day + ', ' + a.mon + ' \u00b7 ' + a.time;
+    if (ev.ends_at) { var b = torTime(ev.ends_at); w += ' to ' + (b.date === a.date ? b.time : b.day + ', ' + b.mon + ' ' + b.time); }
+    return w;
+  }
+  function evCard(ev, admin) {
+    var a = torTime(ev.starts_at), r = ev.rink_id && rinks[ev.rink_id], n = Date.now();
+    var on = new Date(ev.starts_at).getTime() <= n && evEnd(ev) > n;
+    return '<div class="evc"><div class="evd" aria-hidden="true"><small>' + esc(a.mon.split(' ')[0]) + '</small><b>' + esc(a.mon.split(' ')[1]) + '</b></div><div class="evb">' +
+      '<b class="evt">' + esc(ev.title) + '</b>' +
+      '<span class="evw">' + (on ? '<span class="badge on">On now</span> ' : '') + esc(evWhen(ev)) + '</span>' +
+      (r ? '<a class="evp" href="#rink-' + encodeURIComponent(r.id) + '">' + esc(r.name) + '</a>' : (ev.place ? '<span class="evw">' + esc(ev.place) + '</span>' : '')) +
+      (ev.details ? '<p class="evx">' + esc(ev.details) + '</p>' : '') +
+      ((ev.link || admin) ? '<div class="evact">' + (ev.link ? '<a href="' + esc(ev.link) + '" target="_blank" rel="noopener">More info</a>' : '') +
+        (admin ? '<button type="button" class="linkbtn" data-act="evedit" data-id="' + ev.id + '">Edit</button>' : '') + '</div>' : '') +
+      '</div></div>';
+  }
+  function eventsHtml() {
+    var list = upcomingEvents(), admin = !!(me && me.admin && sb);
+    var h = list.length ? list.map(function (ev) { return evCard(ev, admin); }).join('')
+      : '<p class="empty-line">No events coming up. Rink parties, skating lessons and city skating events will show here.</p>';
+    return h + (admin ? '<div class="btnrow"><button type="button" class="btn" data-act="evedit" data-id="">+ Add an event</button></div>' : '');
+  }
+  function drawEvents() { var el = document.getElementById('cevents'); if (el) el.innerHTML = eventsHtml(); }
+  function loadLeaders(force) {
+    var p = lbPeriod;
+    if (!(signinOn && SB_URL) || (!force && Date.now() - lbAt[p] < 120000)) return;
+    lbAt[p] = Date.now();
+    (sb ? Promise.resolve() : startAuth()).then(function () { return sb.rpc('leaderboard', { p_period: p }); }).then(function (res) {
+      if (res.error) throw res.error;
+      lb[p] = res.data || { top: [] };
+      drawLeaders();
+    }, function () { lb[p] = { err: true, top: [] }; lbAt[p] = Date.now() - 90000; drawLeaders(); });
+  }
+  function leadHtml() {
+    var d = lb[lbPeriod], week = lbPeriod === 'week';
+    if (!d) return '<p class="muted small">Loading\u2026</p>';
+    if (d.err) return '<p class="muted small">The leaderboard couldn\u2019t load. Try again in a bit.</p>';
+    var top = d.top || [];
+    if (!top.length) return '<p class="empty-line">' + (week ? 'Nobody has earned icebucks this week yet. Send a rink report to top the board.' : 'Nobody has earned icebucks yet. Send a rink report to top the board.') + '</p>';
+    var row = function (x) {
+      return '<li class="lbr' + (x.you ? ' you' : '') + '"><span class="lbn">' + x.rank + '</span><span class="repav sm">' + Avatar.svg(x.avatar) + '</span>' +
+        '<span class="lbu"><b>' + esc(x.username) + (x.you ? ' <small>(you)</small>' : '') + '</b><small>' + x.reports + (x.reports === 1 ? ' report' : ' reports') + '</small></span>' +
+        '<span class="lbi">' + ibs(x.earned) + '</span></li>';
+    };
+    var h = '<ol class="lb">' + top.map(row).join('');
+    if (d.me && !top.some(function (x) { return x.you; })) h += '<li class="lbgap" aria-hidden="true">\u22ef</li>' + row(Object.assign({ you: true }, d.me));
+    return h + '</ol><p class="muted small lbnote">Icebucks earned from reports, photos and reviews' + (week ? ' since Monday' : '') + '. Spending them doesn\u2019t lower your score.</p>';
+  }
+  function drawLeaders() { var el = document.getElementById('clead'); if (el) el.innerHTML = leadHtml(); }
+  function latestHtml() {
+    if (!live.at) return '<p class="muted small">Loading\u2026</p>';
+    var all = [];
+    Object.keys(live.by).forEach(function (id) { all = all.concat(live.by[id]); });
+    all.sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); });
+    if (!all.length) return '<p class="empty-line">No reports in the last day. At a rink? Tap one of its sessions to send one.</p>';
+    return all.slice(0, 10).map(function (x) {
+      var p = x.players || {}, r = rinks[x.rink_id];
+      return '<div class="rcard repc"><div class="repav">' + Avatar.svg(p.avatar) + '</div><div class="repbody">' +
+        (r ? '<a class="rn sm" href="#rink-' + encodeURIComponent(r.id) + '">' + esc(r.name) + '</a>' : '') +
+        '<div class="rcmeta"><b>' + esc(p.username || 'Skater') + '</b> \u00b7 ' + ago(x.created_at) + '</div>' +
+        tagChips(x) + (x.note ? '<p class="repnote">' + esc(x.note) + '</p>' : '') + '</div></div>';
+    }).join('');
+  }
+  function drawLatest() { var el = document.getElementById('creps'); if (el) el.innerHTML = latestHtml(); }
+  function renderCommunity() {
+    var tester = !!(signinOn && SB_URL);
+    var h = '<div class="exhead"><h1>Community</h1></div>' +
+      '<h2 class="xh">Events</h2><div id="cevents">' + eventsHtml() + '</div>';
+    if (tester) {
+      h += '<div class="xh lbhead"><h2>Top skaters</h2>' + seg('lbper', lbPeriod, { week: 'This week', all: 'All time' }) + '</div><div id="clead">' + leadHtml() + '</div>' +
+        '<h2 class="xh">Latest reports</h2><div id="creps">' + latestHtml() + '</div>';
+    }
+    view.innerHTML = h + footer();
+    loadEvents();
+    if (tester) { loadLeaders(); loadLive(); }
+  }
+  // Admins add, change and remove events from a sheet.
+  function torHM(iso) {
+    return new Date(iso).toLocaleTimeString('en-GB', { timeZone: 'America/Toronto', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  }
+  function openEventForm(id) {
+    if (!(me && me.admin && sb)) return;
+    var ev = id ? (events || []).filter(function (x) { return String(x.id) === String(id); })[0] : null;
+    evDraft = ev ? { id: ev.id, title: ev.title, rink: ev.rink_id || '', place: ev.place || '', date: torTime(ev.starts_at).date, start: torHM(ev.starts_at),
+      end: ev.ends_at ? torHM(ev.ends_at) : '', details: ev.details || '', link: ev.link || '' }
+      : { id: null, title: '', rink: '', place: '', date: now().date, start: '18:00', end: '', details: '', link: '' };
+    evDraft.busy = false; evDraft.err = ''; evDraft.sure = false;
+    document.getElementById('sheet-body').innerHTML = '<div id="evform"></div>';
+    showSheet();
+    drawEventForm();
+  }
+  function drawEventForm() {
+    var el = document.getElementById('evform'), d = evDraft;
+    if (!el || !d) return;
+    var opts = '<option value="">Not at one rink</option>' + rinkList.map(function (r) {
+      return '<option value="' + esc(r.id) + '"' + (r.id === d.rink ? ' selected' : '') + '>' + esc(r.name) + '</option>';
+    }).join('');
+    el.innerHTML = '<h2 id="sheet-title" style="margin:0 0 12px">' + (d.id ? 'Edit event' : 'Add an event') + '</h2>' + warn(d.err) +
+      '<label class="flabel" for="evtitle">What\u2019s happening</label><input type="text" id="evtitle" maxlength="80" value="' + esc(d.title) + '" placeholder="Family skate party">' +
+      '<label class="flabel" for="evrink">Rink</label><select id="evrink">' + opts + '</select>' +
+      '<label class="flabel" for="evplace">Place <small>If it isn\u2019t at one rink</small></label><input type="text" id="evplace" maxlength="80" value="' + esc(d.place) + '" placeholder="Nathan Phillips Square">' +
+      '<div class="evtimes"><div><label class="flabel" for="evdate">Day</label><input type="date" id="evdate" value="' + esc(d.date) + '"></div>' +
+      '<div><label class="flabel" for="evstart">Starts</label><input type="time" id="evstart" value="' + esc(d.start) + '"></div>' +
+      '<div><label class="flabel" for="evend">Ends <small>Optional</small></label><input type="time" id="evend" value="' + esc(d.end) + '"></div></div>' +
+      '<label class="flabel" for="evdetails">Details <small>Optional</small></label><textarea id="evdetails" maxlength="500" placeholder="Free hot chocolate, music and skate games.">' + esc(d.details) + '</textarea>' +
+      '<label class="flabel" for="evlink">Link <small>Optional, starts with https://</small></label><input type="url" id="evlink" maxlength="300" value="' + esc(d.link) + '" placeholder="https://">' +
+      '<div class="btnrow"><button type="button" class="btn pri" data-act="evsave"' + (d.busy ? ' disabled' : '') + '>' + (d.busy ? 'Saving\u2026' : (d.id ? 'Save' : 'Post event')) + '</button>' +
+      '<button type="button" class="btn" data-act="closesheet">Cancel</button></div>' +
+      (d.id ? '<p style="margin:14px 0 0"><button type="button" class="linkbtn mutedbtn" data-act="evdel"' + (d.busy ? ' disabled' : '') + '>' + (d.sure ? 'Tap again to delete this event' : 'Delete event') + '</button></p>' : '');
+  }
+  function readEventForm() {
+    var g = function (id) { var x = document.getElementById(id); return x ? x.value : ''; };
+    Object.assign(evDraft, { title: g('evtitle'), rink: g('evrink'), place: g('evplace'), date: g('evdate'), start: g('evstart'), end: g('evend'), details: g('evdetails'), link: g('evlink') });
+  }
+  function saveEvent() {
+    var d = evDraft;
+    if (!d || d.busy) return;
+    readEventForm();
+    var err = d.title.trim().length < 3 ? 'Give the event a name.' : (!d.date || !d.start) ? 'Pick the day and start time.'
+      : (d.end && d.end <= d.start) ? 'The end time needs to be after the start.' : (d.link.trim() && !/^https:\/\/\S+$/.test(d.link.trim())) ? 'Links need to start with https://' : '';
+    if (err) { d.err = err; drawEventForm(); return; }
+    d.busy = true; d.err = ''; drawEventForm();
+    sb.rpc('save_event', { p_id: d.id, p_title: d.title.trim(), p_rink: d.rink || null, p_place: d.place.trim() || null, p_day: d.date, p_start: d.start,
+      p_end: d.end || null, p_details: d.details.trim() || null, p_link: d.link.trim() || null }).then(function (res) {
+      if (res.error) throw res.error;
+      closeSheet(); loadEvents(true);
+    }).catch(function (e) { d.busy = false; d.err = errText(e); drawEventForm(); });
+  }
+  function deleteEvent() {
+    var d = evDraft;
+    if (!d || !d.id || d.busy) return;
+    readEventForm();
+    if (!d.sure) { d.sure = true; drawEventForm(); return; }
+    d.busy = true; drawEventForm();
+    sb.rpc('delete_event', { p_id: d.id }).then(function (res) {
+      if (res.error) throw res.error;
+      closeSheet(); loadEvents(true);
+    }).catch(function (e) { d.busy = false; d.sure = false; d.err = errText(e); drawEventForm(); });
   }
 
   // ---------- Rinks: every rink, with live reports and star ratings, as a list or on the map ----------
@@ -1703,7 +1848,7 @@
   function screenName(s) {
     if (!s) return '';
     if (s.indexOf('rink-') === 0) { var r = rinks[decodeURIComponent(s.slice(5))]; return r ? r.name : 'a rink page'; }
-    return { home: 'Home', rinks: 'Rinks', explore: 'Explore', map: 'the map' }[s] || s;
+    return { home: 'Home', rinks: 'Rinks', community: 'Community', map: 'the map' }[s] || s;
   }
   function deviceName(ua) {
     if (!ua) return '';
@@ -2102,10 +2247,11 @@
   }
 
   // ---------- routing ----------
-  // Three tabs: Home, Rinks (a list or the map, and each rink's page) and Explore (sessions). Old addresses still work.
+  // Three tabs: Home (sessions at your rinks or all rinks), Rinks (a list or the map, and each rink's page) and Community.
+  // Old addresses still work: #mine goes to Home, and #find and #explore (the old session list) go to Home's "All rinks".
   function curHash() {
     var h = location.hash.replace(/^#/, '') || 'home';
-    return h === 'mine' ? 'home' : (h === 'find' ? 'explore' : h);
+    return h === 'mine' || h === 'find' || h === 'explore' ? 'home' : h;
   }
   function route() {
     var hash = location.hash.replace(/^#/, '') || 'home';
@@ -2120,9 +2266,10 @@
       owner = true; store.set('rr:owner', true); showHub = true;
       history.replaceState(null, '', '#home'); hash = 'home';
     }
-    if (hash === 'mine' || hash === 'find') { hash = curHash(); history.replaceState(null, '', '#' + hash); }
-    if (['home', 'rinks', 'explore', 'map'].indexOf(hash) === -1 && hash.indexOf('rink-') !== 0) hash = 'home';
-    var tab = hash === 'home' || hash === 'explore' ? hash : 'rinks';
+    if (hash === 'find' || hash === 'explore') { HV = 'all'; store.set('rr:homeview', HV); }
+    if (hash === 'mine' || hash === 'find' || hash === 'explore') { hash = 'home'; history.replaceState(null, '', '#home'); }
+    if (['home', 'rinks', 'community', 'map'].indexOf(hash) === -1 && hash.indexOf('rink-') !== 0) hash = 'home';
+    var tab = hash === 'home' || hash === 'community' ? hash : 'rinks';
     document.querySelectorAll('.tabs a').forEach(function (a) {
       if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
@@ -2131,7 +2278,7 @@
     mapwrap.hidden = true; view.hidden = false;
     if (hash.indexOf('rink-') === 0) renderRink(decodeURIComponent(hash.slice(5)));
     else if (hash === 'rinks') renderRinks();
-    else if (hash === 'explore') renderExplore();
+    else if (hash === 'community') renderCommunity();
     else renderHome();
     window.scrollTo(0, 0);
     if (showAcct) openAccount();
@@ -2142,7 +2289,7 @@
     if (hash === 'map') drawMarkers();
     else if (hash.indexOf('rink-') === 0) renderRink(decodeURIComponent(hash.slice(5)));
     else if (hash === 'rinks') renderRinks();
-    else if (hash === 'explore') renderExplore();
+    else if (hash === 'community') renderCommunity();
     else renderHome();
   }
   window.addEventListener('hashchange', route);
@@ -2166,10 +2313,14 @@
         if (curHash() === 'home') { rerender(); window.scrollTo(0, keepScroll); }
         return;
       case 'homeday':
-        homeDay = b.dataset.d; rerender();
+        homeDay = b.dataset.d; exLimit = 40; rerender();
         window.scrollTo(0, b.classList.contains('nextday') ? 0 : keepScroll); return;
       case 'rinkday': rinkDay[decodeURIComponent(location.hash.slice(6))] = b.dataset.d; rerender(); window.scrollTo(0, keepScroll); return;
-      case 'findday': F.day = b.dataset.d; exLimit = 40; press('findday', null); b.setAttribute('aria-pressed', 'true'); renderResults(); return;
+      case 'hview': HV = b.dataset.v; store.set('rr:homeview', HV); exLimit = 40; rerender(); window.scrollTo(0, 0); return;
+      case 'lbper': lbPeriod = b.dataset.v; press('lbper', lbPeriod); drawLeaders(); loadLeaders(); return;
+      case 'evedit': openEventForm(b.dataset.id); return;
+      case 'evsave': saveEvent(); return;
+      case 'evdel': deleteEvent(); return;
       case 'xkind':
         var xv = b.dataset.v;
         F.kinds = !xv || (F.kinds.length === 1 && F.kinds[0] === xv) ? [] : [xv];
@@ -2202,13 +2353,13 @@
       case 'rvrev': reviewRevAct(b); return;
       case 'sort':
         F.sort = b.dataset.v; saveFilters(); exLimit = 40;
-        if (F.sort === 'close' && !loc) { locate(renderExplore); return; }
+        if (F.sort === 'close' && !loc) { locate(renderHome); return; }
         press('sort', F.sort); renderResults(); return;
       case 'setting':
         F.setting = b.dataset.v; saveFilters(); exLimit = 40;
         press('setting', F.setting); renderResults(); return;
       case 'more': exLimit += 40; renderResults(); return;
-      case 'locate': locate(curHash() === 'explore' ? renderExplore : null); return;
+      case 'locate': locate(curHash() === 'home' ? renderHome : null); return;
       case 'mapset': F.setting = b.dataset.v; saveFilters(); press('mapset', F.setting); drawMarkers(); return;
       case 'mapview': setMapView(b.dataset.v); return;
       case 'wx': wxOpen = !wxOpen; var wc = store.get('rr:wx', null); if (wc) drawWeather(wc.w); return;
@@ -2352,8 +2503,9 @@
         var ch = curHash();
         if (ch === 'map') { loadLive(); return; }
         if (sheet.open) return;
-        if (ch === 'explore') { renderResults(); return; }
         loadLive();
+        if (ch === 'community') { loadEvents(); loadLeaders(); drawEvents(); drawLatest(); return; }
+        if (ch === 'home' && homeView() === 'all') { renderResults(); return; }
         if (ch === 'rinks') { drawRinkList(); return; }
         if (ch.indexOf('rink-') === 0 && (rinkTab[decodeURIComponent(ch.slice(5))] || 'sched') !== 'sched') return;
         var y = window.scrollY; rerender(); window.scrollTo(0, y);

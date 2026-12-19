@@ -110,7 +110,7 @@ h3 { font-size: 1.2rem; }
 .or { display: flex; align-items: center; gap: 10px; color: var(--mu); font-size: .85rem; margin: 14px 0; }
 .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--ln); }
 textarea { min-height: 120px; resize: vertical; }
-input[type="search"], input[type="text"], input[type="email"], input[type="number"], select, textarea {
+input[type="search"], input[type="text"], input[type="email"], input[type="number"], input[type="url"], input[type="date"], input[type="time"], select, textarea {
   width: 100%; font: inherit; color: var(--tx); background: var(--card);
   border: 1px solid var(--ln); border-radius: 8px; padding: 11px 12px;
 }
@@ -523,3 +523,44 @@ dialog#sheet::backdrop { background: rgba(5, 12, 18, .45); }
 .nudge .btnrow { margin: 0; flex-wrap: wrap; align-items: center; }
 .toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
 .toggle input { width: 22px; height: 22px; accent-color: var(--ac); flex: none; }
+
+/* Home: My rinks / All rinks */
+.hvbar { margin: 12px 0 4px; }
+.hvbar .seg { display: flex; }
+.hvbar .seg button { flex: 1; padding: 8px 10px; font-weight: 700; }
+
+/* Community: events, leaderboard, latest reports */
+.evc { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 12px; background: var(--card); border: 1px solid var(--ln); border-radius: 16px; padding: 12px 14px; margin: 10px 0; }
+.evd { background: var(--tile); color: var(--tilex); border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 8px 0; align-self: start; }
+.evd small { color: var(--tilemu); font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; }
+.evd b { font: 700 1.6rem/1 var(--display); font-variant-numeric: tabular-nums; }
+.evb { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.evt { font: 700 1.25rem/1.15 var(--display); overflow-wrap: anywhere; }
+.evw { color: var(--mu); font-size: .88rem; }
+.evp { font-weight: 600; font-size: .92rem; }
+.evx { margin: 4px 0 0; overflow-wrap: anywhere; }
+.evact { display: flex; gap: 14px; align-items: center; margin-top: 4px; font-weight: 600; font-size: .9rem; }
+.evact .linkbtn { padding: 0; }
+.evtimes { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.evtimes > div { min-width: 0; }
+.evtimes > div:first-child { grid-column: 1 / -1; }
+.evtimes input { min-width: 0; }
+#evform .flabel { margin-top: 12px; }
+#evform textarea { min-height: 80px; }
+.lbhead { justify-content: space-between; align-items: center; }
+.lbhead h2 { margin: 0; font-size: 1.3rem; }
+.lbhead .seg button { padding: 6px 10px; }
+.lb { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--ln); border-radius: 16px; overflow: hidden; }
+.lbr { display: grid; grid-template-columns: 28px 32px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 14px; }
+.lbr + .lbr, .lbgap + .lbr { border-top: 1px solid var(--ln); }
+.lbr.you { background: var(--tint); }
+.lbn { font: 700 1.3rem/1 var(--display); text-align: center; color: var(--mu); font-variant-numeric: tabular-nums; }
+.lbr:nth-child(1) .lbn { color: var(--hi); }
+.lbu { display: flex; flex-direction: column; min-width: 0; }
+.lbu b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lbu b small { font-weight: 400; color: var(--mu); }
+.lbu > small { color: var(--mu); font-size: .8rem; }
+.lbi { font-weight: 700; white-space: nowrap; }
+.lbgap { text-align: center; color: var(--mu); border-top: 1px solid var(--ln); line-height: 1.4; }
+.lbnote { margin: 8px 0 0; }
+.repc a.rn.sm { font: 700 1.1rem/1.15 var(--display); color: var(--tx); text-decoration: none; }
