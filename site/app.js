@@ -1195,7 +1195,6 @@
   sheet.addEventListener('click', function (e) { if (e.target === sheet) closeSheet(); });
 
   // ---------- Map ----------
-  function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
   function loadLeaflet() {
     if (window.L) return Promise.resolve();
     return new Promise(function (resolve, reject) {
@@ -1317,7 +1316,7 @@
     });
     if (loc) {
       if (meMarker) meMarker.remove();
-      meMarker = L.circleMarker([loc.lat, loc.lng], { radius: 7, weight: 3, color: '#fff', fillColor: cssVar('--red'), fillOpacity: 1 }).addTo(map).bindPopup('You are here');
+      meMarker = L.circleMarker([loc.lat, loc.lng], { radius: 7, weight: 3, color: '#fff', fillColor: '#2f80ed', fillOpacity: 1 }).addTo(map).bindPopup('You are here');
     }
   }
   var AMEN = { washroom: 'Washrooms', change: 'Change rooms', house: 'Fieldhouse', parking: 'Parking', trail: 'Skating trail', proshop: 'Pro shop', accessible: 'Accessible', partacc: 'Partly accessible' };

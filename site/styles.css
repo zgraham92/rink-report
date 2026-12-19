@@ -1,9 +1,11 @@
-/* Rink Report: ice surface, blue lines, the red centre line. One accent (blue line), red only for the brand mark and "on now". */
+/* Rink Report colours: Navy & Gold (chosen by the owner). --ac is the main colour, --acx text on it;
+   --hi is the gold highlight (brand underline, saved hearts, "on now"), --hix text on it;
+   --later colours map pins for sessions on another day; --tint is the soft fill behind icons and the current tab. Dark mode turns the main colour gold on navy. */
 :root {
-  --bg: #eef4f8; --card: #ffffff; --tx: #0f2230; --mu: #52687a; --ln: #cfdde7;
-  --ac: #1b6fb5; --acx: #ffffff; --red: #c8102e;
-  --ok: #16794c; --okb: #dcf2e7; --wn: #8f5300; --wnb: #fbecd3; --chip: #e3edf3;
-  --out: #1b6fb5; --in: #7a4fb0;
+  --bg: #f6f3ec; --card: #ffffff; --tx: #131d33; --mu: #596176; --ln: #e3ddcf;
+  --ac: #1b3360; --acx: #f5c451; --hi: #b8820f; --hix: #131d33; --later: #1b3360;
+  --tint: color-mix(in srgb, #1b3360 14%, transparent);
+  --ok: #2c7a4b; --okb: #e0f0e4; --wn: #8f5300; --wnb: #fbecd3; --chip: #ece6d8;
   --display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
   --body: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --tabh: 62px;
@@ -11,18 +13,16 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0a131a; --card: #12202a; --tx: #e7f1f7; --mu: #90a7b7; --ln: #22384a;
-    --ac: #5fb0f0; --acx: #06121b; --red: #ff5a6e;
-    --ok: #4cc99a; --okb: #11302a; --wn: #f0b35c; --wnb: #342710; --chip: #1b2e3b;
-    --out: #5fb0f0; --in: #b68cf0;
+    --bg: #0b1324; --card: #14203a; --tx: #eef1f8; --mu: #9ba7bf; --ln: #26365a;
+    --ac: #f2c14e; --acx: #101a30; --hi: #f2c14e; --hix: #101a30; --later: #8fb0f0; --tint: #24355a;
+    --ok: #4cc99a; --okb: #11302a; --wn: #f0b35c; --wnb: #342710; --chip: #1c2a47;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #0a131a; --card: #12202a; --tx: #e7f1f7; --mu: #90a7b7; --ln: #22384a;
-  --ac: #5fb0f0; --acx: #06121b; --red: #ff5a6e;
-  --ok: #4cc99a; --okb: #11302a; --wn: #f0b35c; --wnb: #342710; --chip: #1b2e3b;
-  --out: #5fb0f0; --in: #b68cf0;
+  --bg: #0b1324; --card: #14203a; --tx: #eef1f8; --mu: #9ba7bf; --ln: #26365a;
+  --ac: #f2c14e; --acx: #101a30; --hi: #f2c14e; --hix: #101a30; --later: #8fb0f0; --tint: #24355a;
+  --ok: #4cc99a; --okb: #11302a; --wn: #f0b35c; --wnb: #342710; --chip: #1c2a47;
   color-scheme: dark;
 }
 
@@ -49,7 +49,7 @@ button { font: inherit; color: inherit; }
 }
 .brand {
   font: 700 1.45rem/1 var(--display); letter-spacing: .3px; color: var(--tx); text-decoration: none;
-  border-bottom: 3px solid var(--red); padding-bottom: 2px;
+  border-bottom: 3px solid var(--hi); padding-bottom: 2px;
 }
 .pbtn {
   margin-left: auto; width: 46px; height: 46px; flex: none; border-radius: 50%; padding: 0; overflow: hidden; cursor: pointer;
@@ -76,7 +76,7 @@ h3 { font-size: 1.2rem; }
   height: calc(var(--tabh) - 8px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   color: var(--mu); text-decoration: none; font-size: .8rem; font-weight: 600; border-radius: 999px;
 }
-.tabs a[aria-current="page"] { background: color-mix(in srgb, var(--ac) 16%, transparent); }
+.tabs a[aria-current="page"] { background: var(--tint); }
 .tabs svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
 .tabs a[aria-current="page"] { color: var(--ac); }
 .tabs a[aria-current="page"] svg { fill: color-mix(in srgb, var(--ac) 18%, transparent); }
@@ -153,7 +153,7 @@ input[type="search"], input[type="text"], input[type="email"], input[type="numbe
 .tag { font-size: .75rem; font-weight: 600; padding: 1px 7px; border-radius: 4px; background: var(--chip); color: var(--mu); }
 .tag.wn { background: var(--wnb); color: var(--wn); }
 .badge { font-size: .78rem; font-weight: 700; padding: 3px 8px; border-radius: 4px; white-space: nowrap; background: var(--chip); color: var(--mu); }
-.badge.on { background: var(--red); color: #fff; }
+.badge.on { background: var(--hi); color: var(--hix); }
 .badge.soon { background: var(--okb); color: var(--ok); }
 
 /* Rink rows */
@@ -163,7 +163,7 @@ input[type="search"], input[type="text"], input[type="email"], input[type="numbe
 .rrow a.rn:hover { text-decoration: underline; }
 .heart { border: 0; background: none; cursor: pointer; padding: 7px; border-radius: 50%; color: var(--mu); line-height: 0; }
 .heart .ico, .savebtn .ico { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
-.heart[aria-pressed="true"], .savebtn[aria-pressed="true"] { color: var(--red); }
+.heart[aria-pressed="true"], .savebtn[aria-pressed="true"] { color: var(--hi); }
 .heart[aria-pressed="true"] .ico, .savebtn[aria-pressed="true"] .ico { fill: currentColor; }
 .savebtn {
   display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer;
@@ -201,14 +201,14 @@ details.more summary { cursor: pointer; font-weight: 600; color: var(--mu); padd
 .leaflet-popup-content .badge { font-family: var(--body); }
 /* Map pins: colour says what's on (red now, green later today, blue another day); round is outdoor, square is indoor. */
 .rpin { --pc: #8a9aa6; }
-.rpin.st-on, .lg.st-on { --pc: var(--red); }
+.rpin.st-on, .lg.st-on { --pc: var(--hi); }
 .rpin.st-today, .lg.st-today { --pc: var(--ok); }
-.rpin.st-later, .lg.st-later { --pc: var(--ac); }
+.rpin.st-later, .lg.st-later { --pc: var(--later); }
 .rpin i { position: absolute; inset: 0; border-radius: 50%; background: var(--pc); border: 2.5px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); }
 .rpin.in i { border-radius: 5px; }
 .rpin.st-none i { background: #fff; border: 3px solid #8a9aa6; }
 .rpin b { position: absolute; left: 22px; top: 50%; transform: translateY(-50%); white-space: nowrap; font: 700 12px/1 var(--body); padding: 4px 6px; border-radius: 5px; background: var(--card); color: var(--tx); box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
-.rpin.st-on b { background: var(--red); color: #fff; }
+.rpin.st-on b { background: var(--hi); color: var(--hix); }
 .far .rpin b { display: none; }
 .rpin u { position: absolute; right: -6px; top: -6px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 2px rgba(0, 0, 0, .5); }
 .ice-great { background: #16a34a; } .ice-ok { background: #e0a800; } .ice-rough { background: #e8590c; } .ice-slushy { background: #7c8b96; }
@@ -385,7 +385,7 @@ dialog#sheet::backdrop { background: rgba(5, 12, 18, .45); }
 }
 .mrow:first-child { border-top: 0; }
 .mrow:hover { background: color-mix(in srgb, var(--ac) 6%, transparent); }
-.mi { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--ac); background: color-mix(in srgb, var(--ac) 14%, transparent); }
+.mi { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--ac); background: var(--tint); }
 .mi .ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .mt b { display: block; font-weight: 600; }
 .mt small { display: block; color: var(--mu); font-size: .85rem; }
