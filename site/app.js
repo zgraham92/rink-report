@@ -4,9 +4,19 @@
 
   var KIND = { shinny: 'Shinny & pick-up', leisure: 'Leisure skate', figure: 'Figure skating', ringette: 'Ringette' };
   var TYPE = { outdoor: 'Outdoor', indoor: 'Indoor arena', both: 'Indoor and outdoor' };
-  var TIME = { any: 'Any time', morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening' };
-  var DIST = [0, 2, 5, 10];
-  var STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>';
+  var KSHORT = { shinny: 'Shinny', leisure: 'Leisure', figure: 'Figure', ringette: 'Ringette' };
+  function icon(d) { return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>'; }
+  var HEART = icon('<path d="M12 20.3s-7.6-4.7-7.6-10.4A4.3 4.3 0 0112 7.3a4.3 4.3 0 017.6 2.6c0 5.7-7.6 10.4-7.6 10.4z"/>');
+  var ICON = {
+    person: icon('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.4-3.7 4.2-5.6 7.5-5.6s6.1 1.9 7.5 5.6"/>'),
+    sliders: icon('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
+    check: icon('<path d="M4.5 12.5l4.5 4.5L19.5 6.5"/>'),
+    inbox: icon('<path d="M4 13.5L6.6 6h10.8L20 13.5V19H4z"/><path d="M4 13.5h4.8l1.2 2.2h4l1.2-2.2H20"/>'),
+    share: icon('<path d="M12 15V4.5M8.2 8.2L12 4.5l3.8 3.7"/><path d="M5 12v7.5h14V12"/>'),
+    chat: icon('<path d="M4.5 5.5h15v10.5H10l-5.5 4z"/>'),
+    warn: icon('<path d="M12 4.5l8.5 15h-17z"/><path d="M12 10v4.2M12 17v.3"/>'),
+    edit: icon('<path d="M4.5 19.5h4l10-10-4-4-10 10z"/><path d="M13 7l4 4"/>')
+  };
   var REPO = 'zgraham92/rink-report';
   var STATUS_URL = 'https://www.toronto.ca/explore-enjoy/recreation/outdoor-rinks-listings/';
   var LICENCE_URL = 'https://open.toronto.ca/open-data-licence/';
@@ -80,10 +90,7 @@
   var F = {
     kinds: Array.isArray(saved.kinds) ? saved.kinds : [],
     setting: saved.setting || 'any',
-    time: saved.time || 'any',
-    dist: saved.dist || 0,
     sort: saved.sort || 'soon',
-    mode: saved.mode || 'sessions',
     q: '', day: null
   };
 
@@ -114,12 +121,9 @@
   }
   useProfile(curId);
   var loc = null, locMsg = '';
-  var mineDay = null, rinkDay = {}, findLimit = 60;
+  var homeDay = null, rinkDay = {}, exLimit = 40;
   var map = null, layer = null, meMarker = null;
   var owner = store.get('rr:owner', false);
-  var ownerBtn = document.querySelector('.ownerbtn');
-  function applyOwner() { if (ownerBtn) ownerBtn.hidden = !owner; }
-  applyOwner();
 
   // ---------- Sign-in (being tested: only shown on devices that opened #signin) ----------
   // Supabase project address and publishable key. Both are public by design: anyone can see them in this file.
@@ -128,7 +132,7 @@
   var SB_KEY = 'sb_publishable_E8c4DbE1-nabue0Ot0quwg_llkgkXYk';
   var SB_LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js';
   var signinOn = store.get('rr:signin', false);
-  var acctBtn = document.querySelector('.acctbtn');
+  var pBtn = document.querySelector('.pbtn');
   var sb = null, user = null, linked = store.get('rr:linked', null), pushTimer = null, acctMsg = '', acctSent = '';
   (function () {
     // Coming back from a sign-in link or Google: the details arrive after the # in the address.
@@ -139,11 +143,14 @@
       history.replaceState(null, '', location.pathname + location.search + '#signin');
     }
   })();
+  // The round button at the top right opens the profile. Signed in, it shows the person's avatar.
   function applySignin() {
-    if (!acctBtn) return;
-    acctBtn.hidden = !signinOn;
-    if (user && me && me.username) acctBtn.innerHTML = '<span class="hav">' + Avatar.svg(me.avatar) + '</span>' + esc(me.username);
-    else acctBtn.textContent = user ? 'Profile' : 'Sign in';
+    if (!pBtn) return;
+    var av = user && me && window.Avatar;
+    var html = av ? Avatar.svg(me.avatar) : ICON.person;
+    if (pBtn.dataset.k !== (av ? JSON.stringify(me.avatar) : 'icon')) { pBtn.innerHTML = html; pBtn.dataset.k = av ? JSON.stringify(me.avatar) : 'icon'; }
+    if (hubOpen() && hubView === 'main') drawHub();
+    if (av && rinkList.length && curHash() === 'home' && !homeNamed) { homeNamed = true; var y = window.scrollY; renderHome(); window.scrollTo(0, y); }
   }
   applySignin();
   function loadScript(src) {
@@ -224,7 +231,8 @@
   function renderAcct() {
     var el = document.getElementById('acct');
     if (!el) return;
-    var h = user && sb ? '' : '<h2 id="sheet-title" style="margin:0 0 6px">Sign in</h2>';
+    var h = acctView === 'main' || !user ? '<button type="button" class="hback" data-act="hub" data-v="main">\u2039 Profile</button>' : '';
+    if (!(user && sb)) h += '<h2 id="sheet-title" style="margin:0 0 6px">Sign in</h2>';
     var msg = acctMsg ? '<p class="warn" role="status">' + esc(acctMsg) + '</p>' : '';
     if (!SB_URL || !SB_KEY) {
       h += '<p class="muted">Sign-in isn\u2019t connected yet. It works once the Supabase project\u2019s address and key are added to the app.</p>';
@@ -307,7 +315,7 @@
   function renderProfile(msg) {
     if (acctView === 'avatar' && me && me.username) return renderAvatarEditor();
     if (acctView === 'photo') return renderPhotoView();
-    var h = '<h2 id="sheet-title" style="margin:0 0 10px">Your profile</h2>' + msg + warn(profMsg);
+    var h = '<h2 id="sheet-title" style="margin:0 0 10px">Avatar and icebucks</h2>' + msg + warn(profMsg);
     if (!me) return h + '<p class="muted">Loading\u2026</p>';
     h += '<div class="phead"><div class="pav">' + Avatar.svg(me.avatar, { label: 'Your avatar' }) + '</div><div>' +
       (me.username ? '<div class="uname">' + esc(me.username) + '</div>' : '<div class="uname muted">No username yet</div>') +
@@ -666,7 +674,7 @@
         (flagged ? '<div class="btnrow"><button type="button" class="btn small" data-act="rvmod" data-id="' + r.id + '" data-v="0">Keep report</button>' +
           '<button type="button" class="btn small" data-act="rvmod" data-id="' + r.id + '" data-v="1">Hide report</button></div>' : '') + '</div>';
     });
-    el.innerHTML = h + '<div class="btnrow"><button type="button" class="btn" data-act="pview" data-v="main">Back to profile</button></div>';
+    el.innerHTML = h + '<div class="btnrow"><button type="button" class="btn" data-act="hub" data-v="main">Back to profile</button></div>';
   }
   function reviewAct(btn, kind) {
     var id = +btn.dataset.id, yes = btn.dataset.v === '1', r = reviewList.filter(function (x) { return x.id === id; })[0];
@@ -695,7 +703,7 @@
     return 'https://claude.ai/code/new?repo=' + REPO + (q ? '&q=' + encodeURIComponent(q) : '');
   }
   function openOwner() {
-    document.getElementById('sheet-body').innerHTML =
+    document.getElementById('sheet-body').innerHTML = '<button type="button" class="hback" data-act="hub" data-v="main">\u2039 Profile</button>' +
       '<h2 id="sheet-title" style="margin:0 0 6px">Change this app</h2>' +
       '<p class="muted small" style="margin:0 0 10px">Describe what you want changed. This opens Claude Code with the rink-report project selected. Check the request there and send it. The site updates a few minutes after Claude saves the change.</p>' +
       '<label class="flabel" for="ochange">What should change?</label>' +
@@ -710,7 +718,7 @@
   }
 
   function saveFilters() {
-    store.set('rr:filters', { kinds: F.kinds, setting: F.setting, time: F.time, dist: F.dist, sort: F.sort, mode: F.mode });
+    store.set('rr:filters', { kinds: F.kinds, setting: F.setting, sort: F.sort });
     profile().kinds = F.kinds.slice(); saveProfiles();
   }
   function isFav(id) { return favs.indexOf(id) !== -1; }
@@ -739,13 +747,6 @@
     if (F.kinds.length) return ' for the activities you picked';
     return a != null ? ' for age ' + a : '';
   }
-  function timeOk(s) {
-    if (F.time === 'morning') return s.sm < 720;
-    if (F.time === 'afternoon') return s.sm >= 720 && s.sm < 1020;
-    if (F.time === 'evening') return s.sm >= 1020;
-    return true;
-  }
-  function distOk(r) { if (!F.dist || !loc) return true; var d = distOf(r); return d != null && d <= F.dist; }
   function textOk(s, q) {
     if (!q) return true;
     return (s.a.name + ' ' + s.r.name + ' ' + (s.r.address || '') + ' ' + (s.r.district || '')).toLowerCase().indexOf(q) !== -1;
@@ -769,47 +770,75 @@
   }
 
   // ---------- shared pieces ----------
-  function badge(s, t) {
-    var st = state(s, t);
-    if (st === 'on') return '<span class="badge on">On now</span>';
-    if (s.d === t.date && st === 'later' && s.sm - t.min <= 120) return '<span class="badge soon">In ' + until(s.sm - t.min) + '</span>';
-    return '';
-  }
-  function sessRow(s, t, opts) {
+  function fmtClock(t) { var h = +t.slice(0, 2); return (h % 12 || 12) + ':' + t.slice(3, 5) + ' ' + (h < 12 ? 'AM' : 'PM'); }
+  function weekdayName(d) { return dateObj(d).toLocaleDateString('en-CA', { weekday: 'long', timeZone: 'UTC' }); }
+  function longDate(d) { return weekdayName(d) + ', ' + dateObj(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }); }
+  function dayLabel(d, today) { return d === today ? 'Today' : (d === addDays(today, 1) ? 'Tomorrow' : weekdayName(d)); }
+  // One session on a timeline: start and end on the left, a card with what, where, ages and progress on the right.
+  function tlItem(s, t, opts) {
     opts = opts || {};
-    var st = state(s, t), d = distOf(s.r);
-    var tags = ['<span class="tag">' + esc(ages(s.amin, s.amax)) + '</span>'];
-    if (s.a.unsup) tags.push('<span class="tag">Unsupervised</span>');
-    if (s.r.type === 'outdoor' && !opts.hideRink) tags.push('<span class="tag">Outdoor</span>');
-    var sub = opts.hideRink ? KIND[s.a.kind] : esc(s.r.name) + (d != null ? ', ' + fmtKm(d) : '');
-    if (opts.showDay) sub = esc(dayName(s.d, t.date)) + ', ' + sub;
-    return '<button type="button" class="srow' + (st === 'past' ? ' past' : '') + '" data-act="sess" data-i="' + s.i + '">' +
-      '<span class="st"><b>' + fmtTime(s.s) + '</b><small>to ' + fmtTime(s.e) + '</small></span>' +
-      '<span><span class="sn">' + esc(cleanName(s.a.name)) + '</span><span class="sr">' + sub + '</span><span class="tg">' + tags.join('') + '</span></span>' +
-      badge(s, t) + '</button>';
+    var st = state(s, t), d = distOf(s.r), extra = [];
+    if (s.a.unsup) extra.push('Unsupervised');
+    if (!opts.hideRink && s.r.type === 'outdoor') extra.push('Outdoor');
+    var where = opts.hideRink ? esc(KIND[s.a.kind]) : esc(s.r.name) + (d != null ? ' \u00b7 ' + fmtKm(d) : '');
+    var status = '';
+    if (st === 'on') {
+      var pct = Math.max(3, Math.min(100, Math.round((t.min - s.sm) / Math.max(1, s.em - s.sm) * 100)));
+      status = '<span class="tls"><b>In progress</b><span>Ends in ' + until(s.em - t.min) + '</span></span>' +
+        '<span class="bar" aria-hidden="true"><i style="width:' + pct + '%"></i></span>';
+    } else if (st === 'past') {
+      status = '<span class="tls"><span>Finished</span></span>';
+    } else if (s.d === t.date) {
+      status = '<span class="tls"><b class="soon">Starts in ' + until(s.sm - t.min) + '</b>' + (extra.length ? '<span>' + extra.join(' \u00b7 ') + '</span>' : '') + '</span>';
+    } else if (extra.length) {
+      status = '<span class="tls"><span>' + extra.join(' \u00b7 ') + '</span></span>';
+    }
+    return '<button type="button" class="tl ' + st + '" data-act="sess" data-i="' + s.i + '">' +
+      '<span class="tlt"><b>' + fmtClock(s.s) + '</b><small>' + fmtClock(s.e) + '</small></span><span class="tld" aria-hidden="true"></span>' +
+      '<span class="tlc"><span class="tlh"><b>' + esc(cleanName(s.a.name)) + '</b><span class="pill">' + esc(ages(s.amin, s.amax)) + '</span></span>' +
+      '<span class="tlr">' + where + '</span>' + status + '</span></button>';
   }
-  function dayStrip(selected, today, act) {
-    var h = '<div class="days" role="group" aria-label="Day">';
+  function timeline(list, t, opts) { return '<div class="tline">' + list.map(function (s) { return tlItem(s, t, opts); }).join('') + '</div>'; }
+  // Two weeks of days, seven on screen; a dot marks days with something on.
+  function weekStrip(selected, today, act, marks) {
+    var h = '<div class="week" role="group" aria-label="Day">';
     for (var i = 0; i < 14; i++) {
       var d = addDays(today, i), o = dateObj(d);
-      var top = i === 0 ? 'Today' : o.toLocaleDateString('en-CA', { weekday: 'short', timeZone: 'UTC' });
-      h += '<button type="button" data-act="' + act + '" data-d="' + d + '" aria-pressed="' + (d === selected) + '"><small>' + top + '</small><b>' + o.getUTCDate() + '</b></button>';
+      h += '<button type="button" data-act="' + act + '" data-d="' + d + '" aria-pressed="' + (d === selected) + '" aria-label="' + esc(i < 2 ? dayLabel(d, today) : longDate(d)) + '">' +
+        '<small>' + weekdayName(d).charAt(0) + '</small><b>' + o.getUTCDate() + '</b><i' + (marks && marks[d] ? ' class="on"' : '') + '></i></button>';
     }
     return h + '</div>';
   }
-  function kindChips() {
-    return '<div class="chips" role="group" aria-label="Activity">' + Object.keys(KIND).map(function (k) {
-      return '<button type="button" class="chip" data-act="kind" data-v="' + k + '" aria-pressed="' + (F.kinds.indexOf(k) !== -1) + '">' + KIND[k] + '</button>';
-    }).join('') + '</div>';
+  function showSelectedDay() {
+    var b = view.querySelector('.week [aria-pressed="true"]'), w = b && b.parentNode;
+    if (w && (b.offsetLeft + b.offsetWidth > w.scrollLeft + w.clientWidth || b.offsetLeft < w.scrollLeft)) w.scrollLeft = b.offsetLeft - w.offsetLeft;
   }
   function seg(act, value, options) {
     return '<div class="seg" role="group">' + Object.keys(options).map(function (k) {
       return '<button type="button" data-act="' + act + '" data-v="' + k + '" aria-pressed="' + (String(value) === k) + '">' + options[k] + '</button>';
     }).join('') + '</div>';
   }
-  function starBtn(r) {
+  function favBtn(r, big) {
     var on = isFav(r.id);
-    return '<button type="button" class="star" data-act="fav" data-id="' + esc(r.id) + '" aria-pressed="' + on + '" aria-label="' + (on ? 'Remove ' : 'Save ') + esc(r.name) + (on ? ' from' : ' to') + ' My rinks">' + STAR + '</button>';
+    return '<button type="button" class="' + (big ? 'savebtn' : 'heart') + '" data-act="fav" data-id="' + esc(r.id) + '" aria-pressed="' + on + '" aria-label="' +
+      (on ? 'Remove ' + esc(r.name) + ' from' : 'Save ' + esc(r.name) + ' to') + ' My rinks">' + HEART + (big ? '<span>' + (on ? 'Saved' : 'Save rink') + '</span>' : '') + '</button>';
+  }
+  // Every heart for a rink on screen, in lists, pop-ups and the profile, shows the same thing.
+  function syncFav(id) {
+    var on = isFav(id), r = rinks[id];
+    document.querySelectorAll('[data-act="fav"]').forEach(function (b) {
+      if (b.dataset.id !== id) return;
+      b.setAttribute('aria-pressed', String(on));
+      if (r) b.setAttribute('aria-label', (on ? 'Remove ' + r.name + ' from' : 'Save ' + r.name + ' to') + ' My rinks');
+      var sp = b.querySelector('span'); if (sp) sp.textContent = on ? 'Saved' : 'Save rink';
+    });
+  }
+  function prefLine(where) {
+    var k = F.kinds.map(function (x) { return KIND[x]; }), a = profile().age, bits = [];
+    if (k.length) bits.push(k.join(', '));
+    if (a != null) bits.push('open to age ' + a);
+    if (!bits.length) return '';
+    return '<p class="prefline">Showing ' + esc(bits.join(', ')) + (where || '') + '. <button type="button" class="linkbtn" data-act="hub" data-v="prefs">Change</button></p>';
   }
   function footer() {
     var when = generated ? new Date(generated) : null, h = '<div class="foot">';
@@ -822,162 +851,306 @@
     return h;
   }
 
-  // ---------- My rinks ----------
-  function renderMine() {
-    var t = now(), day = mineDay || t.date;
-    var h = '<h1>My rinks</h1>' + profileBar();
-    if (!favs.length) {
-      var who = profiles.length > 1 ? esc(profile().name) + '\u2019s' : 'the';
-      h += '<div class="panel empty" style="margin-top:12px"><h3>Save ' + who + ' rinks</h3>' +
-        '<p class="muted">Tap the star on any rink and its sessions show up here in one timeline, with what\u2019s on now and what\u2019s next.</p>' +
-        '<div class="btnrow"><a class="btn pri" href="#find" data-mode="rinks">Browse rinks</a><a class="btn" href="#map">Open the map</a></div></div>';
-      view.innerHTML = h + nearSoon(t) + footer();
-      return;
-    }
-    h += dayStrip(day, t.date, 'mineday') + kindChips();
-    var list = (byDate[day] || []).filter(function (s) { return isFav(s.r.id) && kindOk(s); });
-    if (!list.length) {
-      h += '<p class="count">No sessions at your rinks ' + (day === t.date ? 'today' : 'on ' + dayName(day, t.date)) + pickNote() + '.</p>';
-    } else if (day === t.date) {
-      var on = list.filter(function (s) { return state(s, t) === 'on'; });
-      var next = list.filter(function (s) { return state(s, t) === 'later'; });
-      var past = list.filter(function (s) { return state(s, t) === 'past'; });
-      if (on.length) h += '<h2>On now</h2><div class="list">' + on.map(function (s) { return sessRow(s, t); }).join('') + '</div>';
-      h += '<h2>' + (on.length ? 'Later today' : 'Up next') + '</h2>' + (next.length ? '<div class="list">' + next.map(function (s) { return sessRow(s, t); }).join('') + '</div>' : '<p class="muted">Nothing else today at your rinks.</p>');
-      if (past.length) h += '<details class="more"><summary>Earlier today (' + past.length + ')</summary><div class="list">' + past.map(function (s) { return sessRow(s, t); }).join('') + '</div></details>';
-    } else {
-      h += '<h2>' + esc(dayName(day, t.date)) + '</h2><div class="list">' + list.map(function (s) { return sessRow(s, t); }).join('') + '</div>';
-    }
-    h += '<h2>Your rinks</h2><div class="list">' + favs.filter(function (id) { return rinks[id]; }).map(function (id) { return rinkRow(rinks[id], t); }).join('') + '</div>';
-    view.innerHTML = h + footer();
+  // ---------- Home: a greeting, the week, and what's on at your rinks ----------
+  var homeNamed = false;
+  function greeting() {
+    var h = Math.floor(now().min / 60);
+    return h >= 5 && h < 12 ? 'Good morning' : (h >= 12 && h < 17 ? 'Good afternoon' : 'Good evening');
   }
-  function profileBar() {
-    var p = profile();
-    var h = '<div class="profiles"><div class="chips" role="group" aria-label="Profile">';
-    profiles.forEach(function (x) {
-      var first = Array.from(x.name)[0] || '?';
-      h += '<button type="button" class="chip pchip" data-act="profile" data-id="' + esc(x.id) + '" aria-pressed="' + (x.id === p.id) + '">' +
-        '<span class="av" aria-hidden="true">' + esc(first.toUpperCase()) + '</span>' + esc(x.name) + '</button>';
+  function helloName() {
+    if (user && me && me.username) return me.username;
+    var n = profile().name;
+    return n && n !== 'Me' ? n : '';
+  }
+  function renderHome() {
+    var t = now();
+    if (!homeDay || homeDay < t.date) homeDay = t.date;
+    var day = homeDay, label = dayLabel(day, t.date), name = helloName();
+    var h = '<div class="hello"><p class="hdate">' + esc(longDate(t.date)) + '</p><h1>' + greeting() + (name ? ', ' + esc(name) : '') + '</h1></div>';
+    var marks = {};
+    favs.forEach(function (id) { (byRink[id] || []).forEach(function (s) { if (kindOk(s)) marks[s.d] = 1; }); });
+    h += weekStrip(day, t.date, 'homeday', marks);
+    if (!favs.length) {
+      h += '<div class="panel pick"><h3>Pick your rinks</h3><p class="muted">Save the rinks you skate at and their times show up here, like a schedule made for you.</p>' +
+        '<div class="btnrow"><button type="button" class="btn pri" data-act="hub" data-v="rinks">Choose my rinks</button><a class="btn" href="#explore">Explore</a></div></div>';
+      var near = (byDate[day] || []).filter(function (s) { return state(s, t) !== 'past' && kindOk(s); });
+      if (loc) near = near.slice().sort(function (a, b) { return (distOf(a.r) || 99) - (distOf(b.r) || 99) || a.sm - b.sm; });
+      h += '<h2>' + label + (loc ? ' near you' : ' at City rinks') + '</h2>' + prefLine() +
+        (near.length ? timeline(near.slice(0, 8), t) : '<p class="empty-line">Nothing scheduled.</p>');
+    } else {
+      var list = (byDate[day] || []).filter(function (s) { return isFav(s.r.id) && kindOk(s); });
+      var past = list.filter(function (s) { return state(s, t) === 'past'; });
+      var rest = list.filter(function (s) { return state(s, t) !== 'past'; });
+      h += '<h2>' + label + ' at your rinks</h2>' + prefLine();
+      if (rest.length) h += timeline(rest, t);
+      else h += '<p class="empty-line">' + (past.length ? 'Nothing more today at your rinks.' : 'Nothing at your rinks ' + (day === t.date ? 'today' : 'this day') + '.') + '</p>';
+      if (past.length) h += '<details class="more"><summary>Earlier today (' + past.length + ')</summary>' + timeline(past, t) + '</details>';
+    }
+    var nd = addDays(day, 1);
+    if (nd <= addDays(t.date, 13)) {
+      h += '<button type="button" class="nextday" data-act="homeday" data-d="' + nd + '"><span><small>That\u2019s everything ' + (day === t.date ? 'today' : 'for ' + label) + '</small>' +
+        '<b>See ' + (nd === addDays(t.date, 1) ? 'tomorrow' : weekdayName(nd)) + '</b></span><span class="chev" aria-hidden="true">\u203a</span></button>';
+    }
+    view.innerHTML = h + footer();
+    showSelectedDay();
+  }
+
+  // ---------- Explore: every rink's sessions, as a list or on the map ----------
+  function exHead(v) {
+    return '<div class="exhead"><h1>Explore</h1>' + seg('xview', v, { list: 'List', map: 'Map' }) + '</div>';
+  }
+  function xChips() {
+    return '<div class="chips xchips" role="group" aria-label="Activity"><button type="button" class="chip" data-act="xkind" data-v="" aria-pressed="' + !F.kinds.length + '">All</button>' +
+      Object.keys(KIND).map(function (k) {
+        return '<button type="button" class="chip" data-act="xkind" data-v="' + k + '" aria-pressed="' + (F.kinds.indexOf(k) !== -1) + '">' + KSHORT[k] + '</button>';
+      }).join('') + '</div>';
+  }
+  function renderExplore() {
+    var t = now();
+    if (!F.day || F.day < t.date) F.day = t.date;
+    var h = exHead('list') +
+      '<div class="sticky"><input type="search" id="q" placeholder="Search rinks or activities" aria-label="Search rinks or activities" value="' + esc(F.q) + '" autocomplete="off">' + xChips() + '</div>' +
+      weekStrip(F.day, t.date, 'findday') +
+      '<div class="row2 xtools">' + seg('setting', F.setting, { any: 'All', outdoor: 'Outdoor', indoor: 'Indoor' }) +
+      seg('sort', F.sort, { soon: 'Soonest', close: 'Near me' }) + '</div>' +
+      (locMsg ? '<p class="muted small" role="status">' + esc(locMsg) + '</p>' : '') +
+      '<div id="results"></div>';
+    view.innerHTML = h + footer();
+    showSelectedDay();
+    renderResults();
+  }
+  function renderResults() {
+    var t = now(), el = document.getElementById('results');
+    if (!el) return;
+    var q = F.q.trim().toLowerCase(), h = '';
+    if (q) {
+      var rs = rinkList.filter(function (r) { return settingOk(r, F.setting) && (r.name + ' ' + (r.address || '') + ' ' + (r.district || '')).toLowerCase().indexOf(q) !== -1; });
+      if (rs.length) {
+        h += '<h2 class="xh">Rinks <small>' + rs.length + '</small></h2><div class="list">' + rs.slice(0, 6).map(function (r) { return rinkRow(r, t); }).join('') + '</div>' +
+          (rs.length > 6 ? '<p class="muted small">Keep typing to narrow it down.</p>' : '');
+      }
+    }
+    var list = (byDate[F.day] || []).filter(function (s) {
+      return state(s, t) !== 'past' && kindOk(s) && settingOk(s.r, F.setting) && textOk(s, q);
     });
-    h += '<button type="button" class="chip padd" data-act="padd">+ Add profile</button></div>' +
-      '<button type="button" class="linkbtn" data-act="pedit" aria-label="Edit ' + esc(p.name) + '\u2019s profile">Edit</button></div>';
-    if (p.age != null) h += '<p class="muted small" style="margin:0">Showing sessions open to age ' + p.age + '.</p>';
+    if (F.sort === 'close' && loc) list = list.slice().sort(function (a, b) { return (distOf(a.r) || 999) - (distOf(b.r) || 999) || a.sm - b.sm; });
+    var shown = list.slice(0, exLimit);
+    h += '<h2 class="xh">' + (F.day === t.date ? 'Still to come today' : esc(longDate(F.day))) + ' <small>' + list.length + '</small></h2>' +
+      (profile().age != null ? prefLine() : '') +
+      (F.sort === 'close' && !loc ? '<p class="muted small">Turn on your location to sort by distance.</p>' : '') +
+      (shown.length ? timeline(shown, t) : '<p class="empty-line">Nothing matches. Try another day or activity.</p>') +
+      (list.length > shown.length ? '<div class="btnrow"><button type="button" class="btn" data-act="more">Show more (' + (list.length - shown.length) + ' left)</button></div>' : '');
+    el.innerHTML = h;
+  }
+  function rinkRow(r, t) {
+    var n = nextFor(r, t, true), d = distOf(r);
+    var meta = [TYPE[r.type] || 'Rink'];
+    if (d != null) meta.push(fmtKm(d));
+    if (r.district) meta.push(r.district);
+    var next = n ? 'Next: ' + esc(cleanName(n.a.name)) + ', ' + esc(n.d === t.date ? 'today' : dayLabel(n.d, t.date)) + ' at ' + fmtTime(n.s) : 'No upcoming sessions' + (picked() ? ' that fit your picks' : '');
+    return '<div class="rrow"><div><a class="rn" href="#rink-' + encodeURIComponent(r.id) + '">' + esc(r.name) + '</a>' +
+      '<span class="sr">' + esc(meta.join(' \u00b7 ')) + '</span><span class="sr">' + next + '</span></div>' + favBtn(r) + '</div>';
+  }
+
+  // ---------- Profile: one place for saved rinks, who's skating, settings and help ----------
+  var hubView = 'main', hubQ = '', hubMsg = '', hubNote = '', hubFrom = 'home', fbDraft = '', fbView = '', fbBusy = false, fbSent = '', inbox = null;
+  function hubOpen() { return !!(sheet.open && document.getElementById('hub')); }
+  function openHub(v) {
+    if (!sheet.open) hubFrom = curHash().slice(0, 60);
+    hubView = v || 'main'; hubMsg = ''; hubNote = '';
+    document.getElementById('sheet-body').innerHTML = '<div id="hub"></div>';
+    if (!sheet.open) { if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', ''); }
+    drawHub(); sheet.scrollTop = 0;
+  }
+  function drawHub() {
+    var el = document.getElementById('hub');
+    if (!el) return;
+    var v = hubView;
+    el.innerHTML = v === 'rinks' ? hubRinks() : (v === 'prefs' || v === 'new') ? hubPrefs(v === 'new') :
+      (v === 'idea' || v === 'problem') ? hubFeedback(v) : v === 'inbox' ? hubInbox() : hubMain();
+  }
+  var HUBBACK = '<button type="button" class="hback" data-act="hub" data-v="main">\u2039 Profile</button>';
+  function initial(name) { return esc((Array.from(name || '?')[0] || '?').toUpperCase()); }
+  function mrow(act, v, ico, title, sub) {
+    return '<button type="button" class="mrow" data-act="' + act + '"' + (v ? ' data-v="' + v + '"' : '') + '><span class="mi">' + ico + '</span>' +
+      '<span class="mt"><b>' + title + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="chev" aria-hidden="true">\u203a</span></button>';
+  }
+  function hubMain() {
+    var p = profile(), signed = !!(user && me);
+    var h = '<div class="hubtop">' +
+      (signed ? '<span class="hubav">' + Avatar.svg(me.avatar, { label: 'Your avatar' }) + '</span>' : '<span class="hubav init" aria-hidden="true">' + initial(p.name) + '</span>') +
+      '<div class="hubname"><h2 id="sheet-title">' + esc(signed && me.username ? me.username : p.name) + '</h2>' +
+      '<p class="muted small">' + (signed ? ibs(me.icebucks) + ' icebucks' : (user ? 'Signed in' : 'Saved on this phone')) + '</p></div>' +
+      '<button type="button" class="xbtn" data-act="closesheet" aria-label="Close">\u00d7</button></div>' +
+      warn(hubMsg) + (hubNote ? '<p class="note" role="status">' + esc(hubNote) + '</p>' : '');
+    h += '<p class="hubh">Who\u2019s skating</p><div class="chips">' + profiles.map(function (x) {
+      return '<button type="button" class="chip pchip" data-act="profile" data-id="' + esc(x.id) + '" aria-pressed="' + (x.id === p.id) + '">' +
+        '<span class="av" aria-hidden="true">' + initial(x.name) + '</span>' + esc(x.name) + '</button>';
+    }).join('') + '<button type="button" class="chip padd" data-act="hub" data-v="new">+ Add someone</button></div>';
+    var kinds = F.kinds.map(function (k) { return KSHORT[k]; });
+    h += '<div class="menu">' +
+      mrow('hub', 'rinks', HEART, 'My rinks', favs.length ? favs.length + ' saved' : 'None saved yet') +
+      mrow('hub', 'prefs', ICON.sliders, 'Name, activities and age', esc(p.name) + ' \u00b7 ' + (kinds.length ? kinds.join(', ') : 'All activities') + (p.age != null ? ' \u00b7 age ' + p.age : '')) +
+      (signinOn ? mrow('account', '', ICON.person, user ? 'Avatar and icebucks' : 'Sign in', user ? 'Your look, username and photo' : 'Earn icebucks, build an avatar and send rink reports') : '') +
+      (me && me.admin ? mrow('review', '', ICON.check, 'Review reports and photos', '') + mrow('hub', 'inbox', ICON.inbox, 'Feedback inbox', 'Messages sent from the app') : '') +
+      '</div><div class="menu">' +
+      mrow('shareapp', '', ICON.share, 'Share the app', 'Send Rink Report to a friend') +
+      mrow('hub', 'idea', ICON.chat, 'Send feedback', 'Ideas, likes and wishes') +
+      mrow('hub', 'problem', ICON.warn, 'Report a problem', 'Something wrong or not working') +
+      (owner ? mrow('owner', '', ICON.edit, 'Change app', 'Ask Claude to change Rink Report') : '') +
+      '</div><p class="muted small hubfoot">Your profiles and saved rinks are kept on this phone' + (user ? ' and in your account' : '') + '.</p>';
     return h;
   }
-  function openProfile(isNew) {
-    var p = isNew ? { name: '', age: null } : profile();
-    document.getElementById('sheet-body').innerHTML =
-      '<h2 id="sheet-title" style="margin:0 0 6px">' + (isNew ? 'Add a profile' : 'Edit profile') + '</h2>' +
-      '<p class="muted small" style="margin:0 0 12px">' + (isNew ? 'Each profile has its own saved rinks and activities, so everyone who uses this phone can keep their own list. ' : '') +
-      'Profiles are kept on this device only.</p>' +
+  function pickRow(r) {
+    var d = distOf(r), meta = [TYPE[r.type] || 'Rink'];
+    if (d != null) meta.push(fmtKm(d));
+    if (r.district) meta.push(r.district);
+    return '<div class="rrow"><div><a class="rn" href="#rink-' + encodeURIComponent(r.id) + '" data-act="closesheet">' + esc(r.name) + '</a>' +
+      '<span class="sr">' + esc(meta.join(' \u00b7 ')) + '</span></div>' + favBtn(r) + '</div>';
+  }
+  function hubList() {
+    var q = hubQ.trim().toLowerCase();
+    var rs = rinkList.filter(function (r) { return !isFav(r.id) && (!q || (r.name + ' ' + (r.address || '') + ' ' + (r.district || '')).toLowerCase().indexOf(q) !== -1); });
+    if (loc) rs = rs.slice().sort(function (a, b) { return (distOf(a) || 999) - (distOf(b) || 999); });
+    return rs.length ? '<div class="list">' + rs.map(pickRow).join('') + '</div>' : '<p class="muted small">No rinks match.</p>';
+  }
+  function hubRinks() {
+    var p = profile(), mine = favs.filter(function (id) { return rinks[id]; }).map(function (id) { return rinks[id]; });
+    return HUBBACK + '<h2 id="sheet-title">My rinks</h2>' +
+      '<p class="muted small" style="margin:2px 0 12px">' + (profiles.length > 1 ? esc(p.name) + '\u2019s saved rinks. ' : '') + 'Sessions at these rinks show up on Home. Tap the heart to add or remove a rink.</p>' +
+      (mine.length ? '<div class="list">' + mine.map(pickRow).join('') + '</div>' : '<p class="empty-line">No rinks saved yet. Add some below.</p>') +
+      '<p class="hubh">Add rinks</p><div class="hubsearch"><input type="search" id="hubq" placeholder="Search by name or area" aria-label="Search rinks" value="' + esc(hubQ) + '" autocomplete="off">' +
+      (loc ? '' : '<button type="button" class="btn small" data-act="hublocate">Near me</button>') + '</div>' +
+      (locMsg ? '<p class="muted small" role="status">' + esc(locMsg) + '</p>' : '') +
+      '<div id="hublist">' + hubList() + '</div>';
+  }
+  function hubPrefs(isNew) {
+    var p = isNew ? { name: '', age: null, kinds: [] } : profile();
+    return HUBBACK + '<h2 id="sheet-title">' + (isNew ? 'Add someone' : 'Name, activities and age') + '</h2>' +
+      (isNew ? '<p class="muted small" style="margin:2px 0 12px">Each person gets their own saved rinks and activities, so a family can share one phone. Kept on this phone only.</p>' : '') +
       '<form id="pform" data-new="' + (isNew ? 1 : 0) + '">' +
       '<label class="flabel" for="pname">Name</label>' +
       '<input type="text" id="pname" maxlength="24" autocomplete="off" required value="' + esc(p.name) + '" placeholder="For example: Sam">' +
-      '<label class="flabel" for="page" style="margin-top:12px">Age (optional)</label>' +
+      '<span class="flabel" style="margin-top:14px">Activities to show</span><div class="chips" role="group" aria-label="Activities">' +
+      Object.keys(KIND).map(function (k) {
+        return '<button type="button" class="chip" data-act="pkind" data-v="' + k + '" aria-pressed="' + ((p.kinds || []).indexOf(k) !== -1) + '">' + KIND[k] + '</button>';
+      }).join('') + '</div><p class="muted small" style="margin:4px 0 0">Pick none to see everything.</p>' +
+      '<label class="flabel" for="page" style="margin-top:14px">Age (optional)</label>' +
       '<input type="number" id="page" inputmode="numeric" min="1" max="99" value="' + (p.age != null ? p.age : '') + '" style="max-width:8rem">' +
       '<p class="muted small" style="margin:4px 0 0">With an age, only sessions open to that age show up.</p>' +
-      '<div class="btnrow"><button type="submit" class="btn pri">' + (isNew ? 'Add profile' : 'Save') + '</button>' +
-      '<button type="button" class="btn" data-act="closesheet">Cancel</button></div></form>' +
-      (!isNew && profiles.length > 1 ? '<p style="margin-top:16px"><button type="button" class="btn small" data-act="pdel">Delete this profile</button></p>' : '');
-    if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', '');
-    document.getElementById('pname').focus();
+      '<div class="btnrow"><button type="submit" class="btn pri">' + (isNew ? 'Add' : 'Save') + '</button><button type="button" class="btn" data-act="hub" data-v="main">Cancel</button></div></form>' +
+      (!isNew && profiles.length > 1 ? '<p style="margin-top:18px"><button type="button" class="btn small" data-act="pdel">Remove ' + esc(p.name) + ' from this phone</button></p>' : '');
   }
   function saveProfileForm(form) {
     var name = document.getElementById('pname').value.trim().slice(0, 24);
     if (!name) { document.getElementById('pname').focus(); return; }
     var raw = document.getElementById('page').value.trim(), age = raw === '' ? null : Math.round(+raw);
     if (age != null && !(age >= 1 && age <= 99)) age = null;
+    var kinds = Array.prototype.map.call(form.querySelectorAll('[data-act="pkind"][aria-pressed="true"]'), function (b) { return b.dataset.v; });
     if (form.dataset.new === '1') {
-      var p = { id: 'p' + Date.now().toString(36), name: name, age: age, favs: [], kinds: [] };
+      var p = { id: 'p' + Date.now().toString(36), name: name, age: age, favs: [], kinds: kinds };
       profiles.push(p); useProfile(p.id);
     } else {
-      profile().name = name; profile().age = age;
+      profile().name = name; profile().age = age; F.kinds = kinds.slice(); saveFilters();
     }
-    saveProfiles(); closeSheet(); rerender();
+    saveProfiles(); homeDay = null; hubView = 'main'; drawHub(); sheet.scrollTop = 0; rerender();
   }
   function deleteProfile() {
     var p = profile();
-    if (profiles.length < 2 || !confirm('Delete ' + p.name + '\u2019s profile and saved rinks from this device?')) return;
+    if (profiles.length < 2 || !confirm('Remove ' + p.name + ' and their saved rinks from this phone?')) return;
     profiles = profiles.filter(function (x) { return x.id !== p.id; });
-    useProfile(profiles[0].id); saveProfiles(); closeSheet(); rerender();
+    useProfile(profiles[0].id); saveProfiles(); hubView = 'main'; drawHub(); rerender();
   }
-  function nearSoon(t) {
-    // A taste of what's on, so the first screen is useful before any rink is saved.
-    var list = (byDate[t.date] || []).filter(function (s) { return state(s, t) !== 'past' && kindOk(s); });
-    if (loc) list.sort(function (a, b) { return (distOf(a.r) || 99) - (distOf(b.r) || 99) || a.sm - b.sm; });
-    list = list.slice(0, 8);
-    if (!list.length) return '';
-    return '<h2>' + (loc ? 'Coming up near you' : 'Coming up today') + '</h2><div class="list">' + list.map(function (s) { return sessRow(s, t); }).join('') + '</div>';
-  }
-
-  // ---------- Find ----------
-  function renderFind() {
-    var t = now();
-    if (!F.day || F.day < t.date) F.day = t.date;
-    var active = F.kinds.length + (F.setting !== 'any') + (F.time !== 'any') + (F.dist ? 1 : 0);
-    var h = '<h1>Find a skate</h1>' +
-      '<div class="sticky"><input type="search" id="q" placeholder="Search rinks or activities" aria-label="Search rinks or activities" value="' + esc(F.q) + '" autocomplete="off">' +
-      '<div class="row2" style="margin-top:10px">' + seg('mode', F.mode, { sessions: 'Sessions', rinks: 'Rinks' }) +
-      seg('sort', F.sort, { soon: F.mode === 'rinks' ? 'A–Z' : 'Soonest', close: 'Closest' }) + '</div></div>';
-    h += '<div id="daywrap"' + (F.mode === 'rinks' ? ' hidden' : '') + '>' + dayStrip(F.day, t.date, 'findday') + '</div>';
-    h += '<details class="more" id="fdetails"' + (store.get('rr:fopen', false) ? ' open' : '') + '><summary>Filters' + (active ? ' (' + active + ')' : '') + '</summary><div class="filters">' +
-      '<div><span class="flabel">Activity</span>' + kindChips() + '</div>' +
-      '<div class="row2"><div><span class="flabel">Rink</span>' + seg('setting', F.setting, { any: 'Any', outdoor: 'Outdoor', indoor: 'Indoor' }) + '</div>' +
-      '<div><span class="flabel">Time</span>' + seg('time', F.time, { any: 'Any', morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening' }) + '</div></div>' +
-      '<div><span class="flabel">Distance</span><div class="row2">' + seg('dist', F.dist, { 0: 'Any', 2: '2 km', 5: '5 km', 10: '10 km' }) +
-      (loc ? '<span class="muted small">Using your location</span>' : '<button type="button" class="btn small" data-act="locate">Use my location</button>') + '</div>' +
-      (locMsg ? '<p class="muted small" role="status">' + esc(locMsg) + '</p>' : '') + '</div>' +
-      (active ? '<div><button type="button" class="btn small" data-act="clear">Clear filters</button></div>' : '') +
-      '</div></details><div id="results"></div>';
-    view.innerHTML = h + footer();
-    var d = document.getElementById('fdetails');
-    d.addEventListener('toggle', function () { store.set('rr:fopen', d.open); });
-    renderResults();
-  }
-  function renderResults() {
-    var t = now(), el = document.getElementById('results');
-    if (!el) return;
-    var q = F.q.trim().toLowerCase();
-    if (F.mode === 'rinks') {
-      var rs = rinkList.filter(function (r) {
-        return settingOk(r, F.setting) && distOk(r) && (!q || (r.name + ' ' + (r.address || '') + ' ' + (r.district || '')).toLowerCase().indexOf(q) !== -1);
-      });
-      if (F.sort === 'close' && loc) rs.sort(function (a, b) { return (distOf(a) || 999) - (distOf(b) || 999); });
-      el.innerHTML = '<p class="count">' + rs.length + ' rink' + (rs.length === 1 ? '' : 's') + (F.sort === 'close' && !loc ? '. Turn on your location to sort by distance.' : '') + '</p>' +
-        (rs.length ? '<div class="list">' + rs.map(function (r) { return rinkRow(r, t); }).join('') + '</div>' : '<p class="muted">No rinks match. Try a different search or clear the filters.</p>');
-      return;
+  function hubFeedback(kind) {
+    var idea = kind === 'idea';
+    if (fbSent === kind) {
+      return HUBBACK + '<h2 id="sheet-title">Thanks!</h2><p>Your ' + (idea ? 'feedback was' : 'problem report was') + ' sent to the person who runs Rink Report.</p>' +
+        '<div class="btnrow"><button type="button" class="btn pri" data-act="hub" data-v="main">Done</button></div>';
     }
-    var list = (byDate[F.day] || []).filter(function (s) {
-      return state(s, t) !== 'past' && kindOk(s) && timeOk(s) && settingOk(s.r, F.setting) && distOk(s.r) && textOk(s, q);
-    });
-    if (F.sort === 'close' && loc) list = list.slice().sort(function (a, b) { return (distOf(a.r) || 999) - (distOf(b.r) || 999) || a.sm - b.sm; });
-    var shown = list.slice(0, findLimit);
-    el.innerHTML = '<p class="count">' + list.length + ' session' + (list.length === 1 ? '' : 's') + ' ' + (F.day === t.date ? 'still to come today' : dayName(F.day, t.date)) +
-      (profile().age != null ? ' for ' + esc(profile().name) + ', age ' + profile().age : '') +
-      (F.sort === 'close' && !loc ? '. Turn on your location to sort by distance.' : '') + '</p>' +
-      (shown.length ? '<div class="list">' + shown.map(function (s) { return sessRow(s, t); }).join('') + '</div>' : '<p class="muted">Nothing matches. Try another day or clear the filters.</p>') +
-      (list.length > shown.length ? '<div class="btnrow"><button type="button" class="btn" data-act="more">Show more (' + (list.length - shown.length) + ' left)</button></div>' : '');
+    return HUBBACK + '<h2 id="sheet-title">' + (idea ? 'Send feedback' : 'Report a problem') + '</h2>' +
+      '<p class="muted small" style="margin:2px 0 12px">' + (idea ? 'Ideas, things you like, things you wish it did. It goes straight to the person who runs Rink Report.' :
+        'What went wrong, and what were you doing? We also send which screen you were on and your type of phone, to help fix it.') + '</p>' + warn(hubMsg) +
+      '<label class="flabel" for="fbtext">' + (idea ? 'Your feedback' : 'What happened?') + '</label>' +
+      '<textarea id="fbtext" maxlength="1000" placeholder="' + (idea ? 'For example: I wish I could see\u2026' : 'For example: the map stays blank when I\u2026') + '">' + esc(fbDraft) + '</textarea>' +
+      '<p class="muted small" style="margin:4px 0 0">Please leave out personal details like your address or phone number.</p>' +
+      '<div class="btnrow"><button type="button" class="btn pri" data-act="fbsend" data-v="' + kind + '"' + (fbBusy ? ' disabled' : '') + '>' + (fbBusy ? 'Sending\u2026' : 'Send') + '</button>' +
+      '<button type="button" class="btn" data-act="hub" data-v="main">Cancel</button></div>';
   }
-  function rinkRow(r, t) {
-    var n = nextFor(r, t, true), d = distOf(r);
-    var meta = [TYPE[r.type] || 'Rink'];
-    if (d != null) meta.push(fmtKm(d));
-    var next = n ? 'Next: ' + esc(cleanName(n.a.name)) + ', ' + esc(n.d === t.date ? 'today' : dayName(n.d, t.date)) + ' at ' + fmtTime(n.s) : 'No upcoming sessions' + (picked() ? ' that fit your picks' : '');
-    return '<div class="rrow"><div><a class="rn" href="#rink-' + encodeURIComponent(r.id) + '">' + esc(r.name) + '</a>' +
-      '<span class="sr">' + esc(meta.join(', ')) + (r.district ? ', ' + esc(r.district) : '') + '</span><span class="sr">' + next + '</span></div>' + starBtn(r) + '</div>';
+  function sendFeedback(kind) {
+    var box = document.getElementById('fbtext'), text = (box ? box.value : fbDraft).trim();
+    fbDraft = box ? box.value : fbDraft;
+    if (text.length < 3) { hubMsg = 'Write a few words first.'; drawHub(); return; }
+    fbBusy = true; hubMsg = ''; drawHub();
+    startAuth().then(function () {
+      return sb.rpc('send_feedback', { p_kind: kind, p_message: text.slice(0, 1000), p_screen: hubFrom, p_device: (navigator.userAgent || '').slice(0, 200) });
+    }).then(function (res) {
+      if (res.error) throw res.error;
+      fbBusy = false; fbDraft = ''; fbSent = kind; drawHub();
+    }).catch(function (err) {
+      var m = errText(err);
+      fbBusy = false;
+      hubMsg = /send_feedback|schema cache|could not find/i.test(m) ? 'Sending isn\u2019t switched on yet. Please try again later.' : m;
+      drawHub();
+    });
+  }
+  function hubInbox() {
+    var h = HUBBACK + '<h2 id="sheet-title">Feedback inbox</h2>';
+    if (!inbox) { loadInbox(); return h + '<p class="muted">Loading\u2026</p>'; }
+    if (inbox.error) return h + warn(inbox.error);
+    if (!inbox.length) return h + '<p>All caught up. No new messages.</p>';
+    return h + inbox.map(function (f) {
+      return '<div class="panel rvitem"><div class="repby"><span class="tag' + (f.kind === 'problem' ? ' wn' : '') + '">' + (f.kind === 'problem' ? 'Problem' : 'Feedback') + '</span> ' +
+        '<span class="muted small">' + ago(f.created_at) + (f.username ? ' from ' + esc(f.username) : '') + (f.screen ? ', on ' + esc(screenName(f.screen)) : '') + '</span></div>' +
+        '<p class="repnote">' + esc(f.message) + '</p>' + (f.device ? '<p class="muted small fbdev" title="' + esc(f.device) + '">' + esc(deviceName(f.device)) + '</p>' : '') +
+        '<div class="btnrow"><button type="button" class="btn small" data-act="fbdone" data-id="' + f.id + '">Mark as done</button></div></div>';
+    }).join('');
+  }
+  function screenName(s) {
+    if (!s) return '';
+    if (s.indexOf('rink-') === 0) { var r = rinks[decodeURIComponent(s.slice(5))]; return r ? r.name : 'a rink page'; }
+    return { home: 'Home', explore: 'Explore', map: 'the map' }[s] || s;
+  }
+  function deviceName(ua) {
+    if (!ua) return '';
+    var dev = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' :
+      /Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'Chromebook' : /Linux/.test(ua) ? 'Linux' : '';
+    var app = /EdgA?\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /FxiOS|Firefox/.test(ua) ? 'Firefox' :
+      /CriOS|Chrome/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '';
+    return [dev, app].filter(Boolean).join(', ') || ua.slice(0, 60);
+  }
+  function loadInbox() {
+    startAuth().then(function () { return sb.rpc('feedback_list'); }).then(function (res) {
+      inbox = res.error ? { error: errText(res.error) } : (res.data || []);
+      if (hubView === 'inbox') drawHub();
+    }, function (err) { inbox = { error: errText(err) }; if (hubView === 'inbox') drawHub(); });
+  }
+  function feedbackDone(btn) {
+    var id = +btn.dataset.id;
+    btn.disabled = true;
+    sb.rpc('feedback_done', { p_id: id }).then(function (res) {
+      if (res.error) { btn.disabled = false; alert(res.error.message); return; }
+      inbox = inbox.filter(function (f) { return f.id !== id; }); drawHub();
+    });
+  }
+  function shareApp() {
+    var data = { title: 'Rink Report', text: 'Toronto drop-in skating and shinny times, all in one place.', url: home() };
+    if (navigator.share) { navigator.share(data).catch(function () {}); return; }
+    var done = function (msg) { hubNote = msg; drawHub(); };
+    if (navigator.clipboard) navigator.clipboard.writeText(data.url).then(function () { done('Link copied. Paste it in a message to share Rink Report.'); }, function () { done(data.url); });
+    else done(data.url);
   }
 
   // ---------- Rink page ----------
   function renderRink(id) {
     var r = rinks[id], t = now();
-    if (!r) { view.innerHTML = '<a class="back" href="#find">Back</a><p>That rink isn\u2019t in this week\u2019s City schedules.</p>' + footer(); return; }
+    if (!r) { view.innerHTML = '<a class="back" href="#explore">\u2039 Back</a><p>That rink isn\u2019t in this week\u2019s City schedules.</p>' + footer(); return; }
     var day = rinkDay[id] || t.date;
     var d = distOf(r);
     var facts = ['<span class="tag">' + esc(TYPE[r.type] || 'Rink') + '</span>'];
     if (r.district) facts.push('<span class="tag">' + esc(r.district) + '</span>');
     if (d != null) facts.push('<span class="tag">' + fmtKm(d) + ' away</span>');
-    var h = '<a class="back" href="#find" data-act="back">Back</a>' +
-      '<div class="rhead"><div><h1>' + esc(r.name) + '</h1><div class="sr">' + esc(r.address || '') + '</div></div>' + starBtn(r) + '</div>' +
+    var h = '<a class="back" href="#explore" data-act="back">\u2039 Back</a>' +
+      '<div class="rhead"><div><h1>' + esc(r.name) + '</h1><div class="sr">' + esc(r.address || '') + '</div></div>' + favBtn(r, true) + '</div>' +
       '<div class="facts">' + facts.join('') + '</div>' +
       '<div class="btnrow"><a class="btn pri small" href="' + directions(r) + '" target="_blank" rel="noopener">Directions</a>' +
       '<a class="btn small" href="' + cityPage(r) + '" target="_blank" rel="noopener">City page</a>' +
@@ -986,11 +1159,15 @@
       (amenText(r) ? '<p class="small amen">' + esc(amenText(r)) + '</p>' : '') +
       (r.ttc ? '<p class="muted small">TTC: ' + esc(r.ttc) + '</p>' : '') +
       (signinOn && SB_URL ? reportsBlock(id) + '<h2 class="schedh">Schedule</h2>' : '') +
-      dayStrip(day, t.date, 'rinkday');
+      (signinOn && SB_URL ? '' : '<h2 class="schedh">Schedule</h2>');
+    var marks = {};
+    (byRink[id] || []).forEach(function (s) { marks[s.d] = 1; });
+    h += weekStrip(day, t.date, 'rinkday', marks);
     var list = (byDate[day] || []).filter(function (s) { return s.r.id === id; });
-    h += '<h2>' + esc(dayName(day, t.date)) + '</h2>' +
-      (list.length ? '<div class="list">' + list.map(function (s) { return sessRow(s, t, { hideRink: true }); }).join('') + '</div>' : '<p class="muted">No drop-in sessions scheduled this day.</p>');
+    h += '<h3 class="dayh">' + esc(day === t.date ? 'Today' : longDate(day)) + '</h3>' +
+      (list.length ? timeline(list, t, { hideRink: true }) : '<p class="empty-line">No drop-in sessions scheduled this day.</p>');
     view.innerHTML = h + footer();
+    showSelectedDay();
   }
 
   // ---------- Session sheet ----------
@@ -1156,7 +1333,8 @@
     if (r.ttc) h += '<p class="pp small muted">TTC: ' + esc(r.ttc) + '</p>';
     var rep = mapReports[r.id];
     if (rep) h += '<p class="pp small"><span class="muted">Report ' + esc(ago(rep.created_at)) + ':</span> ' + reportTags(rep).map(esc).join(' \u00b7 ') + '</p>';
-    return h + '<p class="pp"><a href="#rink-' + encodeURIComponent(r.id) + '">See schedule</a> \u00b7 <a href="' + directions(r) + '" target="_blank" rel="noopener">Directions</a></p>';
+    return h + '<p class="pp"><a href="#rink-' + encodeURIComponent(r.id) + '">See schedule</a> \u00b7 <a href="' + directions(r) + '" target="_blank" rel="noopener">Directions</a></p>' +
+      '<p class="pp">' + favBtn(r, true) + '</p>';
   }
 
   // Latest rink report per rink in the last day (people with sign-in only, while it's being tested).
@@ -1223,21 +1401,27 @@
   }
 
   // ---------- routing ----------
+  // Home and Explore are the two tabs; the map and rink pages sit under Explore. Old addresses still work.
+  function curHash() {
+    var h = location.hash.replace(/^#/, '') || 'home';
+    return h === 'mine' ? 'home' : (h === 'find' ? 'explore' : h);
+  }
   function route() {
-    var hash = location.hash.replace(/^#/, '') || 'mine';
-    var showAcct = false;
+    var hash = location.hash.replace(/^#/, '') || 'home';
+    var showAcct = false, showHub = false;
     if (hash === 'signin') {
-      // Visiting #signin once shows the "Sign in" button on this device (while sign-in is being tested).
+      // Visiting #signin once shows sign-in in the profile on this device (while sign-in is being tested).
       signinOn = true; store.set('rr:signin', true); applySignin(); showAcct = true;
-      history.replaceState(null, '', '#mine'); hash = 'mine';
+      history.replaceState(null, '', '#home'); hash = 'home';
     }
     if (hash === 'owner') {
-      // Visiting #owner once shows the "Change app" button on this device.
-      owner = true; store.set('rr:owner', true); applyOwner();
-      history.replaceState(null, '', '#mine'); hash = 'mine';
+      // Visiting #owner once shows "Change app" in the profile on this device.
+      owner = true; store.set('rr:owner', true); showHub = true;
+      history.replaceState(null, '', '#home'); hash = 'home';
     }
-    var tab = hash.indexOf('rink-') === 0 ? 'find' : hash;
-    if (['mine', 'find', 'map'].indexOf(tab) === -1) tab = 'mine';
+    if (hash === 'mine' || hash === 'find') { hash = curHash(); history.replaceState(null, '', '#' + hash); }
+    if (['home', 'explore', 'map'].indexOf(hash) === -1 && hash.indexOf('rink-') !== 0) hash = 'home';
+    var tab = hash === 'home' ? 'home' : 'explore';
     document.querySelectorAll('.tabs a').forEach(function (a) {
       if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
@@ -1245,17 +1429,18 @@
     if (hash === 'map') { view.hidden = true; showMap(); return; }
     mapwrap.hidden = true; view.hidden = false;
     if (hash.indexOf('rink-') === 0) renderRink(decodeURIComponent(hash.slice(5)));
-    else if (hash === 'find') renderFind();
-    else renderMine();
+    else if (hash === 'explore') renderExplore();
+    else renderHome();
     window.scrollTo(0, 0);
     if (showAcct) openAccount();
+    else if (showHub) openHub('main');
   }
   function rerender() {
-    var hash = location.hash.replace(/^#/, '') || 'mine';
+    var hash = curHash();
     if (hash === 'map') drawMarkers();
     else if (hash.indexOf('rink-') === 0) renderRink(decodeURIComponent(hash.slice(5)));
-    else if (hash === 'find') renderFind();
-    else renderMine();
+    else if (hash === 'explore') renderExplore();
+    else renderHome();
   }
   window.addEventListener('hashchange', route);
 
@@ -1264,48 +1449,59 @@
     document.querySelectorAll('[data-act="' + group + '"]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === String(value))); });
   }
   document.addEventListener('click', function (e) {
-    var b = e.target.closest('[data-act], a[data-mode]');
+    var b = e.target.closest('[data-act]');
     if (!b) return;
-    if (b.dataset.mode) { F.mode = b.dataset.mode; saveFilters(); return; }
     var act = b.dataset.act;
     var keepScroll = window.scrollY;
     switch (act) {
       case 'sess': openSession(+b.dataset.i); return;
       case 'closesheet': closeSheet(); return;
-      case 'back': if (history.length > 1) { e.preventDefault(); history.back(); } else { e.preventDefault(); location.hash = '#find'; } return;
-      case 'fav': toggleFav(b.dataset.id); b.setAttribute('aria-pressed', String(isFav(b.dataset.id))); if ((location.hash || '#mine') === '#mine') { rerender(); window.scrollTo(0, keepScroll); } return;
-      case 'mineday': mineDay = b.dataset.d; rerender(); window.scrollTo(0, keepScroll); return;
-      case 'rinkday': rinkDay[decodeURIComponent(location.hash.slice(6))] = b.dataset.d; rerender(); window.scrollTo(0, keepScroll); return;
-      case 'findday': F.day = b.dataset.d; findLimit = 60; press('findday', null); b.setAttribute('aria-pressed', 'true'); renderResults(); return;
-      case 'kind':
-        var k = b.dataset.v;
-        F.kinds = F.kinds.indexOf(k) === -1 ? F.kinds.concat(k) : F.kinds.filter(function (x) { return x !== k; });
-        saveFilters(); b.setAttribute('aria-pressed', String(F.kinds.indexOf(k) !== -1));
-        if (location.hash === '#find') { findLimit = 60; renderResults(); refreshFilterCount(); } else { rerender(); window.scrollTo(0, keepScroll); }
+      case 'back': if (history.length > 1) { e.preventDefault(); history.back(); } else { e.preventDefault(); location.hash = '#explore'; } return;
+      case 'fav':
+        toggleFav(b.dataset.id); syncFav(b.dataset.id);
+        if (hubOpen()) { var hs = sheet.scrollTop; drawHub(); sheet.scrollTop = hs; }
+        if (curHash() === 'home') { rerender(); window.scrollTo(0, keepScroll); }
         return;
-      case 'mode': F.mode = b.dataset.v; saveFilters(); findLimit = 60; renderFind(); return;
+      case 'homeday':
+        homeDay = b.dataset.d; rerender();
+        window.scrollTo(0, b.classList.contains('nextday') ? 0 : keepScroll); return;
+      case 'rinkday': rinkDay[decodeURIComponent(location.hash.slice(6))] = b.dataset.d; rerender(); window.scrollTo(0, keepScroll); return;
+      case 'findday': F.day = b.dataset.d; exLimit = 40; press('findday', null); b.setAttribute('aria-pressed', 'true'); renderResults(); return;
+      case 'xkind':
+        var xv = b.dataset.v;
+        F.kinds = !xv || (F.kinds.length === 1 && F.kinds[0] === xv) ? [] : [xv];
+        saveFilters(); exLimit = 40;
+        document.querySelectorAll('[data-act="xkind"]').forEach(function (c) {
+          c.setAttribute('aria-pressed', String(c.dataset.v ? F.kinds.indexOf(c.dataset.v) !== -1 : !F.kinds.length));
+        });
+        renderResults(); return;
+      case 'xview': location.hash = b.dataset.v === 'map' ? '#map' : '#explore'; return;
       case 'sort':
-        F.sort = b.dataset.v; saveFilters(); findLimit = 60;
-        if (F.sort === 'close' && !loc) { locate(renderFind); return; }
+        F.sort = b.dataset.v; saveFilters(); exLimit = 40;
+        if (F.sort === 'close' && !loc) { locate(renderExplore); return; }
         press('sort', F.sort); renderResults(); return;
-      case 'setting': case 'time':
-        F[act] = b.dataset.v; saveFilters(); findLimit = 60;
-        press(act, F[act]); renderResults(); refreshFilterCount(); return;
-      case 'dist':
-        F.dist = +b.dataset.v; saveFilters(); findLimit = 60;
-        if (F.dist && !loc) { locate(renderFind); return; }
-        press('dist', F.dist); renderResults(); refreshFilterCount(); return;
-      case 'clear': F.kinds = []; F.setting = 'any'; F.time = 'any'; F.dist = 0; saveFilters(); renderFind(); return;
-      case 'more': findLimit += 60; renderResults(); return;
-      case 'locate': locate(location.hash === '#find' ? renderFind : null); return;
+      case 'setting':
+        F.setting = b.dataset.v; saveFilters(); exLimit = 40;
+        press('setting', F.setting); renderResults(); return;
+      case 'more': exLimit += 40; renderResults(); return;
+      case 'locate': locate(curHash() === 'explore' ? renderExplore : null); return;
       case 'mapset': F.setting = b.dataset.v; saveFilters(); press('mapset', F.setting); drawMarkers(); return;
       case 'mapview': setMapView(b.dataset.v); return;
       case 'wx': wxOpen = !wxOpen; var wc = store.get('rr:wx', null); if (wc) drawWeather(wc.w); return;
       case 'share': share(rinks[b.dataset.id]); return;
       case 'owner': openOwner(); return;
-      case 'profile': useProfile(b.dataset.id); saveProfiles(); mineDay = null; rerender(); window.scrollTo(0, keepScroll); return;
-      case 'padd': openProfile(true); return;
-      case 'pedit': openProfile(false); return;
+      case 'profile': useProfile(b.dataset.id); saveProfiles(); homeDay = null; rerender(); window.scrollTo(0, keepScroll); if (hubOpen()) drawHub(); return;
+      case 'hub':
+        var hv = b.dataset.v || 'main';
+        if (hv === 'idea' || hv === 'problem') { if (fbSent !== hv) fbDraft = fbView === hv ? fbDraft : ''; fbView = hv; fbSent = ''; }
+        if (hv === 'inbox') inbox = null;
+        if (hubOpen()) { hubView = hv; hubMsg = ''; hubNote = ''; drawHub(); sheet.scrollTop = 0; } else openHub(hv);
+        return;
+      case 'hublocate': locate(function () { if (hubOpen() && hubView === 'rinks') drawHub(); }); return;
+      case 'pkind': b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); return;
+      case 'fbsend': sendFeedback(b.dataset.v); return;
+      case 'fbdone': feedbackDone(b); return;
+      case 'shareapp': shareApp(); return;
       case 'pdel': deleteProfile(); return;
       case 'account': acctView = 'main'; profMsg = ''; openAccount(); return;
       case 'pview': openProfileView(b.dataset.v); return;
@@ -1329,15 +1525,9 @@
       case 'signout': if (sb) signOut(); return;
       case 'acctretry': acctSent = ''; acctMsg = ''; renderAcct(); return;
       case 'signinoff': signinOn = false; store.set('rr:signin', false); applySignin(); closeSheet(); return;
-      case 'owneroff': owner = false; store.set('rr:owner', false); applyOwner(); closeSheet(); return;
+      case 'owneroff': owner = false; store.set('rr:owner', false); closeSheet(); return;
     }
   });
-  function refreshFilterCount() {
-    var s = document.querySelector('#fdetails summary');
-    if (!s) return;
-    var n = F.kinds.length + (F.setting !== 'any') + (F.time !== 'any') + (F.dist ? 1 : 0);
-    s.textContent = 'Filters' + (n ? ' (' + n + ')' : '');
-  }
   document.addEventListener('submit', function (e) {
     if (e.target.id === 'pform') { e.preventDefault(); saveProfileForm(e.target); }
     if (e.target.id === 'aform') { e.preventDefault(); if (sb) signInEmail(); }
@@ -1358,7 +1548,9 @@
       if (send && !repDraft.busy) send.innerHTML = 'Send report ' + ibs('+' + estimate());
       return;
     }
-    if (e.target.id === 'q') { F.q = e.target.value; findLimit = 60; renderResults(); }
+    if (e.target.id === 'q') { F.q = e.target.value; exLimit = 40; renderResults(); }
+    if (e.target.id === 'hubq') { hubQ = e.target.value; var hl = document.getElementById('hublist'); if (hl) hl.innerHTML = hubList(); }
+    if (e.target.id === 'fbtext') fbDraft = e.target.value;
   });
   function share(r) {
     if (!r) return;
@@ -1401,8 +1593,8 @@
       }
       // Keep "on now" and countdowns current without disturbing what the person is doing.
       setInterval(function () {
-        if (sheet.open || location.hash === '#map') return;
-        if (location.hash === '#find') { renderResults(); return; }
+        if (sheet.open || curHash() === 'map') return;
+        if (curHash() === 'explore') { renderResults(); return; }
         var y = window.scrollY; rerender(); window.scrollTo(0, y);
       }, 60000);
     }).catch(function () {

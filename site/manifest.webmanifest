@@ -2,7 +2,7 @@
   "name": "Rink Report",
   "short_name": "Rink Report",
   "description": "Drop-in skating, shinny and pick-up hockey at Toronto's City rinks.",
-  "start_url": "./#mine",
+  "start_url": "./#home",
   "scope": "./",
   "display": "standalone",
   "background_color": "#eef4f8",
