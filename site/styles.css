@@ -161,6 +161,29 @@ input[type="search"], input[type="text"], input[type="email"], input[type="numbe
 .badge { font-size: .78rem; font-weight: 700; padding: 3px 8px; border-radius: 4px; white-space: nowrap; background: var(--chip); color: var(--mu); }
 .badge.on { background: var(--hi); color: var(--hix); }
 .badge.soon { background: var(--okb); color: var(--ok); }
+.badge.bad { background: var(--badb); color: var(--bad); }
+.badge.wn { background: var(--wnb); color: var(--wn); }
+.sr .badge { font-size: .72rem; padding: 1px 6px; vertical-align: 1px; }
+.tls .badge { margin-right: 2px; }
+
+/* City closures and notices */
+.closures { background: var(--card); border: 1px solid var(--ln); border-left: 4px solid var(--wn); border-radius: 10px; padding: 10px 12px; margin: 12px 0; }
+.closures.isclosed { border-left-color: var(--bad); }
+.closures h3 { margin: 0 0 6px; font-size: 1rem; }
+.cld summary { cursor: pointer; padding: 2px 0; }
+.cls { list-style: none; margin: 6px 0 0; padding: 0; }
+.cl { padding: 7px 0; border-top: 1px solid var(--ln); font-size: .92rem; }
+.cl:first-child { border-top: 0; }
+.cl a { color: var(--tx); }
+.clw { display: block; color: var(--tx); margin-top: 3px; }
+.clp { display: block; font-size: .8rem; margin-top: 2px; }
+.clsrc { margin: 6px 0 0; }
+.clnone { margin: 10px 0; }
+.clline {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; margin: 12px 0 4px; padding: 10px 12px;
+  border: 1px solid var(--ln); border-radius: 10px; background: var(--card); color: var(--tx); font-weight: 600; text-align: left; cursor: pointer;
+}
+.clline .ico { width: 18px; height: 18px; vertical-align: -3px; fill: none; stroke: var(--bad); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 
 /* Rink rows */
 .rrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 11px 12px; border-top: 1px solid var(--ln); }

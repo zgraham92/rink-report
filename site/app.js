@@ -18,7 +18,7 @@
     edit: icon('<path d="M4.5 19.5h4l10-10-4-4-10 10z"/><path d="M13 7l4 4"/>')
   };
   var REPO = 'zgraham92/rink-report';
-  var STATUS_URL = 'https://www.toronto.ca/explore-enjoy/recreation/outdoor-rinks-listings/';
+  var STATUS_URL = 'https://www.toronto.ca/explore-enjoy/parks-recreation/places-spaces/parks-recreation-service-alerts/outdoor-rink-closures-service-alerts/';
   var LICENCE_URL = 'https://open.toronto.ca/open-data-licence/';
 
   var view = document.getElementById('view');
@@ -1072,10 +1072,11 @@
     if (s.a.unsup) extra.push('Unsupervised');
     if (!opts.hideRink && s.r.type === 'outdoor') extra.push('Outdoor');
     var where = opts.hideRink ? esc(KIND[s.a.kind]) : esc(s.r.name) + (d != null ? ' \u00b7 ' + fmtKm(d) : '');
-    var status = '';
+    var status = '', shut = st !== 'past' && s.d === t.date ? closedAt(s.r.id) : [];
+    if (shut.length) extra.unshift('<span class="badge bad">' + esc(closedWords(s.r, shut[0])) + '</span>');
     if (st === 'on') {
       var pct = Math.max(3, Math.min(100, Math.round((t.min - s.sm) / Math.max(1, s.em - s.sm) * 100)));
-      status = '<span class="tls"><b>In progress</b><span>Ends in ' + until(s.em - t.min) + '</span></span>' +
+      status = (shut.length ? '<span class="tls">' + extra[0] + '</span>' : '') + '<span class="tls"><b>In progress</b><span>Ends in ' + until(s.em - t.min) + '</span></span>' +
         '<span class="bar" aria-hidden="true"><i style="width:' + pct + '%"></i></span>';
     } else if (st === 'past') {
       status = '<span class="tls"><span>Finished</span></span>';
@@ -1159,6 +1160,93 @@
     return h;
   }
 
+  // ---------- City closures and notices ----------
+  // data/closures.json is copied from the City's "Ice Rink Closures & Service Alerts" page every half hour
+  // by the publish workflow (scripts/build_closures.py), because the City's site can't be read from here directly.
+  var closures = { by: {}, list: [], at: null, page: STATUS_URL }, clOpen = false;
+  function setClosures(j) {
+    if (!j || !j.closures) return;
+    var by = {}, list = j.closures.filter(function (c) { return rinks[c.id]; });
+    list.forEach(function (c) { (by[c.id] = by[c.id] || []).push(c); });
+    closures = { by: by, list: list, at: j.generated || null, page: j.page || STATUS_URL };
+    // A copy more than two days old is no use: say so rather than show old closures.
+    if (closures.at && Date.now() - new Date(closures.at).getTime() > 2 * 86400000) closures = { by: {}, list: [], at: null, page: closures.page, stale: true };
+  }
+  function staleClosures() {
+    return closures.stale ? '<p class="muted small clnone">Rink closures couldn\u2019t be checked lately. See the <a href="' + esc(closures.page) + '" target="_blank" rel="noopener">City\u2019s closures page</a>.</p>' : '';
+  }
+  function getClosures() {
+    return fetch('data/closures.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .catch(function () { return null; });
+  }
+  function closuresAt(id) { return closures.by[id] || []; }
+  function closedAt(id) { return closuresAt(id).filter(function (c) { return c.closed; }); }
+  // "Closed" for a rink with one kind of ice; "Outdoor rink closed" where the notice is about one part of the place.
+  function closedWords(r, c) { return r.type === 'both' || c.part === 'Skating trail' ? c.part + ' closed' : 'Closed'; }
+  function postedWords(c) {
+    if (!c.posted) return '';
+    var d = new Date(c.posted.slice(0, 10) + 'T12:00:00Z');
+    return 'Posted ' + d.toLocaleDateString('en-CA', { timeZone: 'UTC', month: 'short', day: 'numeric' });
+  }
+  function checkedWords() {
+    if (!closures.at) return '';
+    var w = new Date(closures.at), old = Date.now() - w.getTime() > 6 * 3600000;
+    return (old ? 'Last checked ' : 'Checked ') + w.toLocaleString('en-CA', old ? { timeZone: 'America/Toronto', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' } : { timeZone: 'America/Toronto', hour: 'numeric', minute: '2-digit' });
+  }
+  function clItem(c, showRink) {
+    var r = rinks[c.id], what = [c.reason, c.note].filter(Boolean).join('. ').replace(/\.\./g, '.');
+    return '<li class="cl"><span class="badge ' + (c.closed ? 'bad">' + esc(closedWords(r, c)) : 'wn">' + 'Notice') + '</span> ' +
+      (showRink ? '<a href="#rink-' + encodeURIComponent(c.id) + '"><b>' + esc(r.name) + '</b></a>' + (!c.closed && (r.type === 'both' || c.part === 'Skating trail') ? ' <span class="muted">(' + esc(c.part.toLowerCase()) + ')</span>' : '')
+        : '<b>' + esc(c.part) + '</b>') +
+      (what ? '<span class="clw">' + esc(what) + '</span>' : '') + (c.posted ? '<span class="clp muted">' + postedWords(c) + '</span>' : '') + '</li>';
+  }
+  function clSource() {
+    return '<p class="muted small clsrc">From the <a href="' + esc(closures.page) + '" target="_blank" rel="noopener">City\u2019s closures page</a>' +
+      (closures.at ? ' \u00b7 ' + checkedWords() : '') + '</p>';
+  }
+  // A rink's own page: its notices, or a line saying there are none.
+  function rinkClosures(id) {
+    if (!closures.at) return staleClosures();
+    var list = closuresAt(id);
+    if (!list.length) return '<p class="muted small clnone">No City closures or notices for this rink. ' + checkedWords() + '.</p>';
+    return '<div class="closures' + (closedAt(id).length ? ' isclosed' : '') + '"><h3>City notices</h3><ul class="cls">' +
+      list.map(function (c) { return clItem(c, false); }).join('') + '</ul>' + clSource() + '</div>';
+  }
+  // Home: notices at saved rinks, and how many City rinks are closed.
+  function homeClosures() {
+    if (!closures.at) return staleClosures();
+    var mine = closures.list.filter(function (c) { return isFav(c.id); });
+    var closed = {}; closures.list.forEach(function (c) { if (c.closed) closed[c.id] = 1; });
+    var n = Object.keys(closed).length, h = '';
+    if (mine.length) {
+      h += '<div class="closures' + (mine.some(function (c) { return c.closed; }) ? ' isclosed' : '') + '"><h3>City notices at your rinks</h3><ul class="cls">' +
+        mine.map(function (c) { return clItem(c, true); }).join('') + '</ul>' + clSource() + '</div>';
+    }
+    if (closures.list.length) {
+      h += '<button type="button" class="clline" data-act="clshow"><span>' + ICON.warn + ' ' +
+        (n ? n + (n === 1 ? ' City rink is' : ' City rinks are') + ' closed' : 'No City rinks are closed') +
+        (closures.list.length > n ? ', ' + (closures.list.length - (closures.list.filter(function (c) { return c.closed; }).length)) + ' with notices' : '') +
+        '</span><span class="chev" aria-hidden="true">\u203a</span></button>';
+    } else {
+      h += '<p class="muted small clnone">No City rink closures right now. ' + checkedWords() + '.</p>';
+    }
+    return h;
+  }
+  // Rinks: every closure and notice, folded away until opened.
+  function rinksClosures() {
+    if (!closures.at) return staleClosures();
+    var list = closures.list, nc = list.filter(function (c) { return c.closed; }).length;
+    if (!list.length) return '<p class="muted small clnone">No City rink closures right now. ' + checkedWords() + '.</p>';
+    return '<details class="closures cld' + (nc ? ' isclosed' : '') + '" id="cld"' + (clOpen ? ' open' : '') + '><summary><b>City closures and notices</b> <span class="muted">' +
+      (nc ? nc + ' closed' : '') + (nc && list.length > nc ? ', ' : '') + (list.length > nc ? (list.length - nc) + (list.length - nc === 1 ? ' notice' : ' notices') : '') + '</span></summary>' +
+      '<ul class="cls">' + list.map(function (c) { return clItem(c, true); }).join('') + '</ul>' + clSource() + '</details>';
+  }
+  function clBadge(r) {
+    var c = closedAt(r.id);
+    if (c.length) return ' <span class="badge bad">' + esc(closedWords(r, c[0])) + '</span>';
+    return closuresAt(r.id).length ? ' <span class="badge wn">City notice</span>' : '';
+  }
+
   // ---------- Home: a greeting, the week, and what's on at your rinks ----------
   var homeNamed = false;
   function greeting() {
@@ -1178,6 +1266,7 @@
     var marks = {};
     favs.forEach(function (id) { (byRink[id] || []).forEach(function (s) { if (kindOk(s)) marks[s.d] = 1; }); });
     h += weekStrip(day, t.date, 'homeday', marks);
+    h += homeClosures();
     if (!favs.length) {
       h += '<div class="panel pick"><h3>Pick your rinks</h3><p class="muted">Save the rinks you skate at and their times show up here, like a schedule made for you.</p>' +
         '<div class="btnrow"><button type="button" class="btn pri" data-act="hub" data-v="rinks">Choose my rinks</button><a class="btn" href="#rinks">Browse rinks</a></div></div>';
@@ -1271,9 +1360,11 @@
         return '<button type="button" class="chip" data-act="rshow" data-v="' + k + '" aria-pressed="' + (RF.show === k) + '">' + RSHOW[k] + '</button>';
       }).join('') + '<button type="button" class="chip" data-act="rnear" aria-pressed="' + (RF.near && !!loc) + '">Near me</button></div></div>' +
       (RF.near && locMsg ? '<p class="muted small" role="status">' + esc(locMsg) + '</p>' : '') +
-      '<div id="rlist"></div>';
+      rinksClosures() + '<div id="rlist"></div>';
     view.innerHTML = h + footer();
     drawRinkList();
+    var cd = document.getElementById('cld');
+    if (cd) cd.addEventListener('toggle', function () { clOpen = cd.open; });
     if (tester) loadStats();
   }
   function drawRinkList() {
@@ -1306,7 +1397,7 @@
       : (S.st === 'on' ? '<span class="badge on">On now</span> ' + esc(cleanName(n.a.name)) + ' until ' + fmtTime(n.e)
         : 'Next: ' + esc(cleanName(n.a.name)) + ', ' + esc(n.d === t.date ? 'today' : dayLabel(n.d, t.date)) + ' at ' + fmtTime(n.s));
     var h = '<div class="rcard"><div class="rctop"><div><a class="rn" href="#rink-' + encodeURIComponent(r.id) + '">' + esc(r.name) + '</a>' +
-      '<span class="sr">' + esc(sub.join(' \u00b7 ')) + '</span>' + rateLine(r.id) + '<span class="rcnext">' + next + '</span></div>' + favBtn(r) + '</div>';
+      '<span class="sr">' + esc(sub.join(' \u00b7 ')) + clBadge(r) + '</span>' + rateLine(r.id) + '<span class="rcnext">' + next + '</span></div>' + favBtn(r) + '</div>';
     return h + '</div>';
   }
 
@@ -1535,10 +1626,9 @@
       '<div class="facts">' + facts.join('') + '</div>' +
       '<div class="btnrow"><a class="btn pri small" href="' + directions(r) + '" target="_blank" rel="noopener">Directions</a>' +
       '<a class="btn small" href="' + cityPage(r) + '" target="_blank" rel="noopener">City page</a>' +
-      (r.type !== 'indoor' ? '<a class="btn small" href="' + STATUS_URL + '" target="_blank" rel="noopener">Outdoor rink closures</a>' : '') +
       '<button type="button" class="btn small" data-act="share" data-id="' + esc(r.id) + '">Share</button></div>' +
       (amenText(r) ? '<p class="small amen">' + esc(amenText(r)) + '</p>' : '') +
-      (r.ttc ? '<p class="muted small">TTC: ' + esc(r.ttc) + '</p>' : '');
+      (r.ttc ? '<p class="muted small">TTC: ' + esc(r.ttc) + '</p>' : '') + rinkClosures(id);
     if (tester) h += rinkTabs(id, tab);
     if (tab === 'reviews') h += reviewsPane(id);
     else h += (tester ? '' : '<h2 class="schedh">Schedule</h2>') + schedulePane(id, t);
@@ -1734,6 +1824,7 @@
   }
   function rinkPopup(r) {
     var t = now(), S = rinkStatus(r, t), n = S.n, h = '<b>' + esc(r.name) + '</b><br><span class="muted">' + esc(TYPE[r.type] || 'Rink') + (distOf(r) != null ? ', ' + fmtKm(distOf(r)) : '') + '</span>';
+    closuresAt(r.id).forEach(function (c) { h += '<p class="pp small"><span class="badge ' + (c.closed ? 'bad">' + esc(closedWords(r, c)) : 'wn">City notice') + '</span> ' + esc(c.reason || c.note || '') + '</p>'; });
     if (!n) h += '<p class="pp">No upcoming sessions' + pickNote() + '</p>';
     else if (S.st === 'on') h += '<p class="pp"><span class="badge on">On now</span> ' + esc(cleanName(n.a.name)) + ', until ' + fmtTime(n.e) + '</p>';
     else h += '<p class="pp">Next: ' + esc(cleanName(n.a.name)) + ', ' + esc(dayName(n.d, t.date)) + ' ' + fmtTime(n.s) + '</p>';
@@ -1772,7 +1863,7 @@
     var h = '<button type="button" data-act="wx" aria-expanded="' + wxOpen + '"><b>' + deg(w.t) + 'C</b> ' + esc(word) + '</button>';
     if (wxOpen) {
       h += '<div class="wxmore">Feels like ' + deg(w.f) + '. Today ' + deg(w.lo) + ' to ' + deg(w.hi) + ', ' + (w.pop || 0) + '% chance of rain or snow. Wind ' + Math.round(w.wind) + ' km/h.' +
-        (wet || w.t >= 8 ? '<br><b>Rain or mild weather can close outdoor rinks.</b> <a href="' + STATUS_URL + '" target="_blank" rel="noopener">Check closures</a>' : '') +
+        (wet || w.t >= 8 ? '<br><b>Rain or mild weather can close outdoor rinks.</b> <button type="button" class="linkbtn" data-act="clshow">See closures</button>' : '') +
         '<br><span class="muted">Weather: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></span></div>';
     }
     wxBox.innerHTML = h;
@@ -1870,6 +1961,7 @@
         });
         renderResults(); return;
       case 'rview': location.hash = b.dataset.v === 'map' ? '#map' : '#rinks'; return;
+      case 'clshow': clOpen = true; if (curHash() === 'rinks') { rerender(); } else location.hash = '#rinks'; return;
       case 'rshow': RF.show = b.dataset.v; saveRF(); rkLimit = 25; press('rshow', RF.show); drawRinkList(); return;
       case 'rnear':
         RF.near = !(RF.near && loc); saveRF(); rkLimit = 25;
@@ -1994,7 +2086,8 @@
   function load() {
     Promise.all([
       fetch('data/rinks.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }),
-      fetch('data/sessions.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      fetch('data/sessions.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }),
+      getClosures()
     ]).then(function (res) {
       generated = res[1].generated || res[0].generated;
       res[0].rinks.forEach(function (r) { rinks[r.id] = r; });
@@ -2008,13 +2101,16 @@
         (byDate[s.d] = byDate[s.d] || []).push(s);
         (byRink[r.id] = byRink[r.id] || []).push(s);
       });
+      setClosures(res[2]);
       useProfile(curId);
       route();
       if (navigator.permissions && navigator.permissions.query) {
         navigator.permissions.query({ name: 'geolocation' }).then(function (p) { if (p.state === 'granted') locate(rerender); }, function () {});
       }
       // Keep "on now" and countdowns current without disturbing what the person is doing.
+      var ticks = 0;
       setInterval(function () {
+        if (++ticks % 10 === 0) getClosures().then(setClosures);
         var ch = curHash();
         if (ch === 'map') { loadLive(); return; }
         if (sheet.open) return;
