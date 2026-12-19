@@ -151,7 +151,11 @@
     }
   })();
   // The round button at the top right opens the profile. Signed in, it shows the person's avatar.
+  var wasAdmin = false;
   function applySignin() {
+    // Admins get an "Edit" link by a rink's amenities, so redraw it when that changes.
+    var isAdmin = !!(me && me.admin && sb);
+    if (isAdmin !== wasAdmin) { wasAdmin = isAdmin; refreshAmen(); }
     if (!pBtn) return;
     var av = user && me && window.Avatar;
     var html = av ? Avatar.svg(me.avatar) : ICON.person;
@@ -1737,7 +1741,7 @@
       '<a class="btn small" href="' + cityPage(r) + '" target="_blank" rel="noopener">City page</a>' +
       '<button type="button" class="btn small" data-act="share" data-id="' + esc(r.id) + '">Share</button>' +
       '<button type="button" class="btn small" data-act="t311" data-id="' + esc(r.id) + '">Tell 311</button></div>' +
-      (amenText(r) ? '<p class="small amen">' + esc(amenText(r)) + '</p>' : '') +
+      amenLine(r) +
       (r.ttc ? '<p class="muted small">TTC: ' + esc(r.ttc) + '</p>' : '') + rinkClosures(id);
     if (tester) h += rinkTabs(id, tab);
     if (tab === 'reviews') h += reviewsPane(id);
@@ -1907,9 +1911,87 @@
       meMarker = L.circleMarker([loc.lat, loc.lng], { radius: 7, weight: 3, color: '#fff', fillColor: '#2f80ed', fillOpacity: 1 }).addTo(map).bindPopup('You are here');
     }
   }
-  var AMEN = { washroom: 'Washrooms', change: 'Change rooms', house: 'Fieldhouse', parking: 'Parking', trail: 'Skating trail', proshop: 'Pro shop', rental: 'Skate rentals', snack: 'Snack bar', accessible: 'Accessible', partacc: 'Partly accessible' };
+  // Amenity keys, in the order they're shown. Keep them the same as amenity_keys() in supabase/05_amenities.sql.
+  var AMEN = { washroom: 'Washrooms', change: 'Change rooms', house: 'Fieldhouse', parking: 'Parking', trail: 'Skating trail', proshop: 'Pro shop', rental: 'Skate rentals', snack: 'Snack bar',
+    sharpen: 'Skate sharpening', lockers: 'Lockers', lights: 'Lights at night', water: 'Water fountain', accessible: 'Accessible', partacc: 'Partly accessible' };
+  // Admins can fix a rink's amenities when the City's list is missing something (or lists something that isn't there).
+  // Fixes live in Supabase (supabase/05_amenities.sql), everyone sees them, and the last copy is kept on the phone.
+  var amenFix = store.get('rr:amenfix', {}), amenDraft = null;
+  function amenKeys(r) {
+    var f = amenFix[r.id], have = (r.amen || []).slice();
+    if (f) {
+      have = have.filter(function (k) { return (f.removed || []).indexOf(k) === -1; }).concat(f.added || []);
+      // Fully and partly accessible can't both be true: an admin's choice wins over the City's.
+      if ((f.added || []).indexOf('accessible') !== -1) have = have.filter(function (k) { return k !== 'partacc'; });
+      if ((f.added || []).indexOf('partacc') !== -1) have = have.filter(function (k) { return k !== 'accessible'; });
+    }
+    return Object.keys(AMEN).filter(function (k) { return have.indexOf(k) !== -1; });
+  }
   function amenText(r) {
-    return (r.amen || []).map(function (k) { return AMEN[k]; }).filter(Boolean).join(' \u00b7 ');
+    return amenKeys(r).map(function (k) { return AMEN[k]; }).join(' \u00b7 ');
+  }
+  function amenLine(r) {
+    var txt = amenText(r), admin = !!(me && me.admin && sb);
+    if (!txt && !admin) return '<span id="ramen"></span>';
+    return '<p class="small amen" id="ramen">' + esc(txt || 'No amenities listed') +
+      (admin ? ' <button type="button" class="linkbtn" data-act="amenedit" data-id="' + esc(r.id) + '">Edit</button>' : '') + '</p>';
+  }
+  var amenAt = 0;
+  function loadAmenFix() {
+    if (!SB_URL || !SB_KEY || Date.now() - amenAt < 600000) return;
+    amenAt = Date.now();
+    fetch(SB_URL + '/rest/v1/rink_amenities?select=rink_id,added,removed', { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } })
+      .then(function (res) { if (!res.ok) throw new Error(res.status); return res.json(); })
+      .then(function (rows) {
+        var next = {};
+        rows.forEach(function (x) { next[x.rink_id] = { added: x.added || [], removed: x.removed || [] }; });
+        if (JSON.stringify(next) === JSON.stringify(amenFix)) return;
+        amenFix = next; store.set('rr:amenfix', next);
+        refreshAmen();
+      }, function () { amenAt = Date.now() - 540000; });
+  }
+  function refreshAmen() {
+    var h = curHash();
+    if (h.indexOf('rink-') === 0) { var r = rinks[decodeURIComponent(h.slice(5))], el = document.getElementById('ramen'); if (r && el) el.outerHTML = amenLine(r); }
+    Object.keys(pins || {}).forEach(refreshPopup);
+  }
+  function openAmenEdit(id) {
+    var r = rinks[id];
+    if (!r || !(me && me.admin && sb)) return;
+    amenDraft = { rink: id, keys: amenKeys(r), busy: false, err: '' };
+    document.getElementById('sheet-body').innerHTML = '<div id="amenform"></div>';
+    showSheet();
+    drawAmenEdit();
+  }
+  function drawAmenEdit() {
+    var d = amenDraft, r = d && rinks[d.rink], el = document.getElementById('amenform');
+    if (!el || !r) return;
+    var city = (r.amen || []).map(function (k) { return AMEN[k]; }).filter(Boolean);
+    el.innerHTML = '<h2 id="sheet-title" style="margin:0">Amenities</h2>' +
+      '<p class="muted small" style="margin:2px 0 12px">' + esc(r.name) + '</p>' + warn(d.err) +
+      '<span class="flabel">What this rink has <small>Tap to turn on or off</small></span><div class="chips repg" role="group" aria-label="Amenities">' + Object.keys(AMEN).map(function (k) {
+        return '<button type="button" class="chip" data-act="amenk" data-v="' + k + '" aria-pressed="' + (d.keys.indexOf(k) !== -1) + '">' + esc(AMEN[k]) + '</button>';
+      }).join('') + '</div>' +
+      '<p class="muted small" style="margin:10px 0 0">The City lists: ' + esc(city.length ? city.join(', ') : 'nothing') + '. Your changes show to everyone and stay even when the City\u2019s list updates.</p>' +
+      '<div class="btnrow"><button type="button" class="btn pri" data-act="amensave"' + (d.busy ? ' disabled' : '') + '>' + (d.busy ? 'Saving\u2026' : 'Save') + '</button>' +
+      '<button type="button" class="btn" data-act="closesheet">Cancel</button></div>' +
+      (amenFix[r.id] ? '<p style="margin:14px 0 0"><button type="button" class="linkbtn mutedbtn" data-act="amenreset">Go back to the City\u2019s list</button></p>' : '');
+  }
+  function saveAmen(reset) {
+    var d = amenDraft, r = rinks[d.rink], city = r.amen || [];
+    var added = reset ? [] : d.keys.filter(function (k) { return city.indexOf(k) === -1; });
+    var removed = reset ? [] : city.filter(function (k) { return d.keys.indexOf(k) === -1; });
+    d.busy = true; d.err = ''; drawAmenEdit();
+    sb.rpc('set_rink_amenities', { p_rink: r.id, p_added: added, p_removed: removed }).then(function (res) {
+      if (res.error) throw res.error;
+      if (added.length || removed.length) amenFix[r.id] = { added: added, removed: removed }; else delete amenFix[r.id];
+      store.set('rr:amenfix', amenFix); amenAt = 0;
+      closeSheet(); refreshAmen();
+    }).catch(function (err) {
+      d.busy = false;
+      d.err = /set_rink_amenities|schema cache/.test(errText(err)) ? 'Amenity editing isn\u2019t set up yet: run supabase/05_amenities.sql in Supabase.' : errText(err);
+      drawAmenEdit();
+    });
   }
   // Reviews in a map pin's popup: the star line, the two newest reviews and a way to read or write more.
   var pins = {}, revPending = {};
@@ -2129,6 +2211,15 @@
       case 'avsave': saveLook(); return;
       case 'photodel': if (confirm('Remove your profile photo?')) deleteMyPhoto(); return;
       case 'review': openReview(); return;
+      case 'amenedit': openAmenEdit(b.dataset.id); return;
+      case 'amenk':
+        var ak = amenDraft.keys, ai = ak.indexOf(b.dataset.v);
+        if (ai === -1) ak.push(b.dataset.v); else ak.splice(ai, 1);
+        // Fully and partly accessible are either-or.
+        if (ai === -1 && (b.dataset.v === 'accessible' || b.dataset.v === 'partacc')) amenDraft.keys = ak.filter(function (k) { return k !== (b.dataset.v === 'accessible' ? 'partacc' : 'accessible'); });
+        drawAmenEdit(); return;
+      case 'amensave': saveAmen(false); return;
+      case 'amenreset': if (confirm('Remove your changes and show only what the City lists?')) saveAmen(true); return;
       case 'rvphoto': reviewAct(b, 'photo'); return;
       case 'rvmod': reviewAct(b, 'mod'); return;
       case 'report': openReportForm(b.dataset.id); return;
@@ -2223,6 +2314,7 @@
       setClosures(res[2]);
       useProfile(curId);
       route();
+      loadAmenFix();
       startNudge();
       if (navigator.permissions && navigator.permissions.query) {
         navigator.permissions.query({ name: 'geolocation' }).then(function (p) { if (p.state === 'granted') locate(rerender); }, function () {});
@@ -2230,7 +2322,7 @@
       // Keep "on now" and countdowns current without disturbing what the person is doing.
       var ticks = 0;
       setInterval(function () {
-        if (++ticks % 10 === 0) getClosures().then(setClosures);
+        if (++ticks % 10 === 0) { getClosures().then(setClosures); loadAmenFix(); }
         var ch = curHash();
         if (ch === 'map') { loadLive(); return; }
         if (sheet.open) return;
