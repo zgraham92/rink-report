@@ -783,8 +783,17 @@
   }
 
   // ---------- Toronto 311: email or call the City about a problem at a rink ----------
-  // The City has no way for apps to file rink requests directly (its Open311 link only takes a few request types from approved apps),
-  // so this writes the request for the person and opens their own mail app, addressed to 311. Nothing is sent by Rink Report.
+  // The City has no way for apps to file rink requests directly (its old Open311 API is gone since 311 moved to a new system in 2026),
+  // so this writes the request for the person and opens their own mail app, addressed to 311, or copies it and opens the City's own
+  // online request form for that kind of rink. Nothing is sent by Rink Report.
+  // City form ids (from toronto.ca/home/311-toronto-at-your-service/parks-and-recreation/, Dec 2026): outdoor rinks use
+  // "Sports Fields, Stadiums, Outdoor Ice Rinks and Golf Courses"; indoor arenas use "Building and Facility Issues".
+  var T311_FORM = 'https://www.toronto.ca/home/311-toronto-at-your-service/create-a-service-request/service-request/?request=';
+  var T311_FORMS = {
+    outdoor: { id: '0VSVt00000002YQOAY', pick: 'Outdoor Artificial Rinks and Skate Trails' },
+    indoor: { id: '0VSVt0000000Df3OAE', pick: 'Facility Repair' }
+  };
+  function form311(r) { return T311_FORMS[r && r.type === 'indoor' ? 'indoor' : 'outdoor']; }
   var T311 = { ice: 'Ice needs work', closed: 'Closed when it should be open', water: 'Snow or water on the ice', lights: 'Lights out',
     boards: 'Boards, nets or gates broken', rooms: 'Change room or washroom', unsafe: 'Something unsafe', other: 'Something else' };
   var T311_MAIL = '311@toronto.ca', T311_OUTSIDE = '416-392-2489', t3 = null;
@@ -816,20 +825,29 @@
     var el = document.getElementById('t311'), r = t3 && rinks[t3.rink];
     if (!el || !r) return;
     el.innerHTML = '<h2 id="sheet-title" style="margin:0">Tell Toronto 311</h2><p class="muted small" style="margin:2px 0 10px">' + esc(r.name) + (r.address ? ' \u00b7 ' + esc(r.address) : '') + '</p>' +
-      '<p class="small" style="margin:0 0 12px">311 looks after City rinks. Pick what\u2019s wrong, add details, then email or call. The email opens in your own mail app, so 311 can reply to you.</p>' +
+      '<p class="small" style="margin:0 0 12px">311 looks after City rinks. Pick what\u2019s wrong, add details, then email, use the City\u2019s online form, or call. The email opens in your own mail app, so 311 can reply to you.</p>' +
       '<span class="flabel">What\u2019s wrong?</span><div class="chips" role="group" aria-label="What\u2019s wrong?">' + Object.keys(T311).map(function (k) {
         return '<button type="button" class="chip" data-act="t311k" data-v="' + k + '" aria-pressed="' + (t3.kinds.indexOf(k) !== -1) + '">' + T311[k] + '</button>';
       }).join('') + '</div>' +
       '<label class="flabel" for="t311note">Details</label><textarea id="t311note" maxlength="1000" placeholder="For example: The rink was locked at 7 pm during public skating">' + esc(t3.note) + '</textarea>' +
-      '<div class="btnrow"><a class="btn pri" id="t311mail" href="' + esc(mail311Href()) + '">Email 311</a><a class="btn" href="tel:311">Call 311</a>' +
+      '<div class="btnrow"><a class="btn pri" id="t311mail" href="' + esc(mail311Href()) + '">Email 311</a>' +
+      '<a class="btn" id="t311form" href="' + esc(T311_FORM + form311(r).id) + '" target="_blank" rel="noopener">City\u2019s online form</a><a class="btn" href="tel:311">Call 311</a>' +
       '<button type="button" class="btn" data-act="t311copy">Copy details</button><button type="button" class="btn" data-act="closesheet">Close</button></div>' +
+      '<p class="muted small" style="margin:10px 0 0">The City\u2019s online form copies your details first, so you can paste them in' +
+      (form311(r).pick ? '. When it asks what needs attention, pick \u201c' + form311(r).pick + '\u201d.' : '.') + '</p>' +
       '<p class="muted small" id="t311msg" role="status" style="margin:10px 0 0">Outside Toronto, call ' + T311_OUTSIDE + '. In an emergency, call 911.</p>';
     var ta = document.getElementById('t311note');
     ta.addEventListener('input', function () { t3.note = ta.value; document.getElementById('t311mail').href = mail311Href(); });
+    // Copy the details as the City's form opens in a new tab, so they can be pasted into it. The link still opens if copying fails.
+    document.getElementById('t311form').addEventListener('click', function () { copy311(true); });
   }
-  function copy311() {
+  function copy311(forForm) {
     var m = mail311(), text = m.subject + '\n\n' + m.body.replace(/\r\n/g, '\n'), msg = document.getElementById('t311msg');
-    var done = function (ok) { if (msg) msg.textContent = ok ? 'Copied. Paste it into an email to ' + T311_MAIL + ' or read it out when you call 311.' : 'Couldn\u2019t copy. Use Email 311 instead.'; };
+    var done = function (ok) {
+      if (!msg) return;
+      if (forForm) msg.textContent = ok ? 'Details copied. Paste them into the City\u2019s form when it asks for a description.' : 'The City\u2019s form opened. Type your details there, or use Email 311.';
+      else msg.textContent = ok ? 'Copied. Paste it into an email to ' + T311_MAIL + ' or read it out when you call 311.' : 'Couldn\u2019t copy. Use Email 311 instead.';
+    };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); }); else done(false);
   }
 
