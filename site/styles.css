@@ -95,8 +95,6 @@ h3 { font-size: 1.2rem; }
 .seg button { border: 0; background: none; padding: 7px 12px; font-size: .9rem; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .seg button + button { border-left: 1px solid var(--ln); }
 .seg button[aria-pressed="true"] { background: var(--ac); color: var(--acx); }
-.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
-.dot.out { background: var(--out); } .dot.in { background: var(--in); }
 .ownerbtn, .acctbtn { margin-left: auto; align-self: center; }
 .acctbtn:not([hidden]) + .ownerbtn { margin-left: 0; }
 .gbtn { width: 100%; gap: 10px; }
@@ -181,6 +179,7 @@ details.more summary { cursor: pointer; font-weight: 600; color: var(--mu); padd
 .rhead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; margin-top: 6px; }
 .back { display: inline-block; margin: 4px 0 6px; font-weight: 600; text-decoration: none; }
 .facts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+.amen { margin: 10px 0 0; color: var(--mu); }
 
 /* Map */
 #mapwrap { max-width: 760px; margin: 0 auto; padding: 0 max(16px, env(safe-area-inset-right, 0px)) 12px max(16px, env(safe-area-inset-left, 0px)); }
@@ -188,6 +187,35 @@ details.more summary { cursor: pointer; font-weight: 600; color: var(--mu); padd
 #map { height: calc(100dvh - 190px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); min-height: 320px; border-radius: 10px; border: 1px solid var(--ln); z-index: 0; }
 .leaflet-popup-content { font: 15px/1.4 var(--body); margin: 12px 14px; }
 .leaflet-popup-content b { font-family: var(--display); font-size: 1.15rem; }
+.leaflet-popup-content .pp { margin: 6px 0 0; }
+.leaflet-popup-content .badge { font-family: var(--body); }
+/* Map pins: colour says what's on (red now, green later today, blue another day); round is outdoor, square is indoor. */
+.rpin { --pc: #8a9aa6; }
+.rpin.st-on, .lg.st-on { --pc: var(--red); }
+.rpin.st-today, .lg.st-today { --pc: var(--ok); }
+.rpin.st-later, .lg.st-later { --pc: var(--ac); }
+.rpin i { position: absolute; inset: 0; border-radius: 50%; background: var(--pc); border: 2.5px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); }
+.rpin.in i { border-radius: 5px; }
+.rpin.st-none i { background: #fff; border: 3px solid #8a9aa6; }
+.rpin b { position: absolute; left: 22px; top: 50%; transform: translateY(-50%); white-space: nowrap; font: 700 12px/1 var(--body); padding: 4px 6px; border-radius: 5px; background: var(--card); color: var(--tx); box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
+.rpin.st-on b { background: var(--red); color: #fff; }
+.far .rpin b { display: none; }
+.rpin u { position: absolute; right: -6px; top: -6px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 2px rgba(0, 0, 0, .5); }
+.ice-great { background: #16a34a; } .ice-ok { background: #e0a800; } .ice-rough { background: #e8590c; } .ice-slushy { background: #7c8b96; }
+.mapbox { background: var(--card); color: var(--tx); border: 1px solid var(--ln); border-radius: 8px; box-shadow: 0 1px 6px rgba(0, 0, 0, .25); font: 13px/1.35 var(--body); }
+.mapbox.mapviews { background: none; border: 0; box-shadow: none; }
+.mapviews .seg { flex-direction: column; box-shadow: 0 1px 6px rgba(0, 0, 0, .25); }
+.mapviews .seg button { padding: 7px 12px; font-size: .85rem; justify-content: center; }
+.mapviews .seg button + button { border-left: 0; border-top: 1px solid var(--ln); }
+.legend { display: flex; flex-wrap: wrap; gap: 3px 10px; padding: 6px 9px; max-width: 210px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.lg { --pc: var(--mu); width: 12px; height: 12px; border-radius: 50%; display: inline-block; flex: none; background: var(--pc); border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .25); }
+.lg.in { border-radius: 3px; }
+.seg .lg { --pc: currentColor; border-color: transparent; box-shadow: none; }
+.wx button { border: 0; background: none; padding: 7px 10px; cursor: pointer; display: block; text-align: left; font-size: .9rem; }
+.wx button b { font-family: var(--display); font-size: 1.15rem; margin-right: 2px; }
+.wxmore { padding: 0 10px 8px; max-width: 210px; }
+.wxmore a { white-space: nowrap; }
 
 /* Session sheet */
 dialog#sheet {

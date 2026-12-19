@@ -983,6 +983,7 @@
       '<a class="btn small" href="' + cityPage(r) + '" target="_blank" rel="noopener">City page</a>' +
       (r.type !== 'indoor' ? '<a class="btn small" href="' + STATUS_URL + '" target="_blank" rel="noopener">Outdoor rink closures</a>' : '') +
       '<button type="button" class="btn small" data-act="share" data-id="' + esc(r.id) + '">Share</button></div>' +
+      (amenText(r) ? '<p class="small amen">' + esc(amenText(r)) + '</p>' : '') +
       (r.ttc ? '<p class="muted small">TTC: ' + esc(r.ttc) + '</p>' : '') +
       (signinOn && SB_URL ? reportsBlock(id) + '<h2 class="schedh">Schedule</h2>' : '') +
       dayStrip(day, t.date, 'rinkday');
@@ -1030,23 +1031,94 @@
       document.head.appendChild(js);
     });
   }
+  function darkMode() { return !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); }
+  // Map views. Satellite pictures come from Esri's free World Imagery service, with street and place names on top.
+  var OSM = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+  var ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+  var VIEWS = {
+    map: function () { return [L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: OSM })]; },
+    satellite: function () {
+      var o = { maxZoom: 20, maxNativeZoom: 19 };
+      return [
+        L.tileLayer(ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', L.extend({ zIndex: 1, attribution: '&copy; Esri, Maxar, Earthstar Geographics' }, o)),
+        L.tileLayer(ESRI + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', L.extend({ zIndex: 2, opacity: 0.85 }, o)),
+        L.tileLayer(ESRI + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', L.extend({ zIndex: 3 }, o))
+      ];
+    },
+    // A quiet grey map (dark grey in dark mode) so the rink pins stand out. Esri's detail stops at zoom 16.
+    simple: function () {
+      var g = 'Canvas/World_' + (darkMode() ? 'Dark' : 'Light') + '_Gray_', o = { maxZoom: 20, maxNativeZoom: 16 };
+      return [
+        L.tileLayer(ESRI + g + 'Base/MapServer/tile/{z}/{y}/{x}', L.extend({ zIndex: 1,
+          attribution: '&copy; Esri, HERE, Garmin, <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }, o)),
+        L.tileLayer(ESRI + g + 'Reference/MapServer/tile/{z}/{y}/{x}', L.extend({ zIndex: 2 }, o))
+      ];
+    }
+  };
+  var mapView = VIEWS[store.get('rr:mapview', 'map')] ? store.get('rr:mapview', 'map') : 'map', baseLayers = [];
+  function setMapView(v) {
+    if (!VIEWS[v]) return;
+    mapView = v; store.set('rr:mapview', v); press('mapview', v);
+    if (!map) return;
+    baseLayers.forEach(function (l) { map.removeLayer(l); });
+    baseLayers = VIEWS[v]();
+    baseLayers.forEach(function (l) { l.addTo(map); });
+    map.getContainer().classList.toggle('sat', v === 'satellite');
+  }
+  // A box on the map. Presses on it don't drag the map, but clicks still reach the app's buttons.
+  function mapBox(pos, cls, html) {
+    var Box = L.Control.extend({
+      onAdd: function () {
+        var d = L.DomUtil.create('div', 'mapbox ' + cls);
+        d.innerHTML = html;
+        L.DomEvent.on(d, 'mousedown touchstart pointerdown dblclick', L.DomEvent.stopPropagation);
+        L.DomEvent.disableScrollPropagation(d);
+        return d;
+      }
+    });
+    return new Box({ position: pos }).addTo(map).getContainer();
+  }
+  var wxBox = null;
   function showMap() {
     mapwrap.hidden = false;
     document.querySelectorAll('[data-act="mapset"]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.v === F.setting)); });
     loadLeaflet().then(function () {
       if (!map) {
-        map = L.map('map').setView([43.705, -79.4], 11);
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        }).addTo(map);
+        map = L.map('map', { zoomControl: false }).setView([43.705, -79.4], 11);
+        L.control.zoom({ position: 'bottomright' }).addTo(map);
+        map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
         layer = L.layerGroup().addTo(map);
+        mapBox('topright', 'mapviews', '<div class="seg" role="group" aria-label="Map view">' +
+          [['map', 'Map'], ['satellite', 'Satellite'], ['simple', 'Simple']].map(function (v) {
+            return '<button type="button" data-act="mapview" data-v="' + v[0] + '" aria-pressed="' + (mapView === v[0]) + '">' + v[1] + '</button>';
+          }).join('') + '</div>');
+        wxBox = mapBox('topleft', 'wx', '');
+        mapBox('bottomleft', 'legend', '<span><i class="lg st-on"></i>On now</span><span><i class="lg st-today"></i>Later today</span>' +
+          '<span><i class="lg st-later"></i>Another day</span><span><i class="lg shape"></i>Outdoor <i class="lg shape in"></i>Indoor</span>');
+        map.on('zoomend', function () { map.getContainer().classList.toggle('far', map.getZoom() < 13); });
+        map.getContainer().classList.toggle('far', map.getZoom() < 13);
+        setMapView(mapView);
       }
       drawMarkers();
+      loadWeather();
+      if (signinOn && SB_URL) loadMapReports();
       setTimeout(function () { map.invalidateSize(); }, 0);
     }, function () {
       var m = document.getElementById('mapmsg');
       m.hidden = false; m.textContent = 'The map couldn\u2019t load. Check your connection, or use Find to browse rinks.';
     });
+  }
+  function shortDay(d, today) {
+    if (d === addDays(today, 1)) return 'Tomorrow';
+    return dateObj(d).toLocaleDateString('en-CA', { weekday: 'short', timeZone: 'UTC' });
+  }
+  // What's happening at a rink: on now, later today, another day, or nothing coming up.
+  function rinkStatus(r, t) {
+    var n = nextFor(r, t, true);
+    if (!n) return { st: 'none', n: null, label: '' };
+    if (state(n, t) === 'on') return { st: 'on', n: n, label: 'On now' };
+    if (n.d === t.date) return { st: 'today', n: n, label: fmtTime(n.s) };
+    return { st: 'later', n: n, label: shortDay(n.d, t.date) };
   }
   function drawMarkers() {
     if (!map) return;
@@ -1054,19 +1126,86 @@
     layer.clearLayers();
     rinkList.forEach(function (r) {
       if (r.lat == null || !settingOk(r, F.setting)) return;
-      var n = nextFor(r, t, true);
-      if (F.kinds.length && !n) return;
-      var color = r.type === 'indoor' ? cssVar('--in') : cssVar('--out');
-      var m = L.circleMarker([r.lat, r.lng], { radius: 8, weight: 2, color: cssVar('--card') || '#fff', fillColor: color, fillOpacity: 1 });
-      var next = n ? (state(n, t) === 'on' ? 'On now: ' : 'Next: ') + esc(cleanName(n.a.name)) + ', ' + esc(n.d === t.date ? 'today' : dayName(n.d, t.date)) + ' ' + fmtTime(n.s) : 'No upcoming sessions';
-      m.bindPopup('<b>' + esc(r.name) + '</b><br><span class="muted">' + esc(TYPE[r.type] || 'Rink') + (distOf(r) != null ? ', ' + fmtKm(distOf(r)) : '') + '</span><br>' + next +
-        '<br><a href="#rink-' + encodeURIComponent(r.id) + '">See schedule</a>');
+      var S = rinkStatus(r, t);
+      if (F.kinds.length && !S.n) return;
+      var rep = mapReports[r.id];
+      var icon = L.divIcon({
+        className: 'rpin st-' + S.st + (r.type === 'indoor' ? ' in' : ''),
+        html: '<i></i>' + (S.label ? '<b>' + esc(S.label) + '</b>' : '') + (rep && rep.ice ? '<u class="ice-' + rep.ice + '"></u>' : ''),
+        iconSize: [18, 18], iconAnchor: [9, 9], popupAnchor: [0, -10]
+      });
+      var m = L.marker([r.lat, r.lng], { icon: icon, title: r.name, zIndexOffset: { on: 900, today: 600, later: 300, none: 0 }[S.st] });
+      m.bindPopup(function () { return rinkPopup(r); }, { maxWidth: 280, autoPanPaddingTopLeft: [10, 125], autoPanPaddingBottomRight: [10, 20] });
       layer.addLayer(m);
     });
     if (loc) {
       if (meMarker) meMarker.remove();
       meMarker = L.circleMarker([loc.lat, loc.lng], { radius: 7, weight: 3, color: '#fff', fillColor: cssVar('--red'), fillOpacity: 1 }).addTo(map).bindPopup('You are here');
     }
+  }
+  var AMEN = { washroom: 'Washrooms', change: 'Change rooms', house: 'Fieldhouse', parking: 'Parking', trail: 'Skating trail', proshop: 'Pro shop', accessible: 'Accessible', partacc: 'Partly accessible' };
+  function amenText(r) {
+    return (r.amen || []).map(function (k) { return AMEN[k]; }).filter(Boolean).join(' \u00b7 ');
+  }
+  function rinkPopup(r) {
+    var t = now(), S = rinkStatus(r, t), n = S.n, h = '<b>' + esc(r.name) + '</b><br><span class="muted">' + esc(TYPE[r.type] || 'Rink') + (distOf(r) != null ? ', ' + fmtKm(distOf(r)) : '') + '</span>';
+    if (!n) h += '<p class="pp">No upcoming sessions' + pickNote() + '</p>';
+    else if (S.st === 'on') h += '<p class="pp"><span class="badge on">On now</span> ' + esc(cleanName(n.a.name)) + ', until ' + fmtTime(n.e) + '</p>';
+    else h += '<p class="pp">Next: ' + esc(cleanName(n.a.name)) + ', ' + esc(dayName(n.d, t.date)) + ' ' + fmtTime(n.s) + '</p>';
+    if (amenText(r)) h += '<p class="pp small">' + esc(amenText(r)) + '</p>';
+    if (r.ttc) h += '<p class="pp small muted">TTC: ' + esc(r.ttc) + '</p>';
+    var rep = mapReports[r.id];
+    if (rep) h += '<p class="pp small"><span class="muted">Report ' + esc(ago(rep.created_at)) + ':</span> ' + reportTags(rep).map(esc).join(' \u00b7 ') + '</p>';
+    return h + '<p class="pp"><a href="#rink-' + encodeURIComponent(r.id) + '">See schedule</a> \u00b7 <a href="' + directions(r) + '" target="_blank" rel="noopener">Directions</a></p>';
+  }
+
+  // Latest rink report per rink in the last day (people with sign-in only, while it's being tested).
+  var mapReports = {}, mapReportsAt = 0;
+  function loadMapReports() {
+    if (Date.now() - mapReportsAt < 120000) return;
+    mapReportsAt = Date.now();
+    (sb ? Promise.resolve() : startAuth()).then(function () {
+      var since = new Date(Date.now() - 86400000).toISOString();
+      return sb.from('reports').select('rink_id,ice,crowd,open_status,hidden,created_at').gte('created_at', since).order('created_at', { ascending: false }).limit(500);
+    }).then(function (res) {
+      if (res.error) throw res.error;
+      var latest = {};
+      res.data.forEach(function (x) { if (!x.hidden && !latest[x.rink_id]) latest[x.rink_id] = x; });
+      mapReports = latest;
+      drawMarkers();
+    }, function () { mapReportsAt = 0; });
+  }
+
+  // Weather for Toronto from Open-Meteo (free, no account). Kept for 15 minutes.
+  var WX = [[0, 'Clear'], [1, 'Mostly clear'], [2, 'Partly cloudy'], [3, 'Cloudy'], [48, 'Fog'], [55, 'Drizzle'], [57, 'Freezing drizzle'], [65, 'Rain'],
+    [67, 'Freezing rain'], [75, 'Snow'], [77, 'Snow grains'], [82, 'Rain showers'], [86, 'Snow showers'], [99, 'Thunderstorm']];
+  function wxWord(code) { for (var i = 0; i < WX.length; i++) if (code <= WX[i][0]) return WX[i][1]; return ''; }
+  var wxOpen = false;
+  function loadWeather() {
+    var c = store.get('rr:wx', null);
+    if (c && Date.now() - c.at < 900000) { drawWeather(c.w); return; }
+    if (c) drawWeather(c.w);
+    fetch('https://api.open-meteo.com/v1/forecast?latitude=43.70&longitude=-79.40&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m' +
+      '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=America%2FToronto&forecast_days=1')
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (j) {
+        var w = { t: j.current.temperature_2m, f: j.current.apparent_temperature, p: j.current.precipitation, code: j.current.weather_code, wind: j.current.wind_speed_10m,
+          hi: j.daily.temperature_2m_max[0], lo: j.daily.temperature_2m_min[0], pop: j.daily.precipitation_probability_max[0] };
+        store.set('rr:wx', { at: Date.now(), w: w }); drawWeather(w);
+      }).catch(function () { if (!c && wxBox) wxBox.hidden = true; });
+  }
+  function deg(x) { return Math.round(x) + '\u00b0'; }
+  function drawWeather(w) {
+    if (!wxBox || !w) return;
+    wxBox.hidden = false;
+    var word = wxWord(w.code), wet = /Rain|Drizzle|Thunder|Freezing/.test(word) || (w.p > 0 && w.t > 0);
+    var h = '<button type="button" data-act="wx" aria-expanded="' + wxOpen + '"><b>' + deg(w.t) + 'C</b> ' + esc(word) + '</button>';
+    if (wxOpen) {
+      h += '<div class="wxmore">Feels like ' + deg(w.f) + '. Today ' + deg(w.lo) + ' to ' + deg(w.hi) + ', ' + (w.pop || 0) + '% chance of rain or snow. Wind ' + Math.round(w.wind) + ' km/h.' +
+        (wet || w.t >= 8 ? '<br><b>Rain or mild weather can close outdoor rinks.</b> <a href="' + STATUS_URL + '" target="_blank" rel="noopener">Check closures</a>' : '') +
+        '<br><span class="muted">Weather: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></span></div>';
+    }
+    wxBox.innerHTML = h;
   }
 
   // ---------- location ----------
@@ -1160,6 +1299,8 @@
       case 'more': findLimit += 60; renderResults(); return;
       case 'locate': locate(location.hash === '#find' ? renderFind : null); return;
       case 'mapset': F.setting = b.dataset.v; saveFilters(); press('mapset', F.setting); drawMarkers(); return;
+      case 'mapview': setMapView(b.dataset.v); return;
+      case 'wx': wxOpen = !wxOpen; var wc = store.get('rr:wx', null); if (wc) drawWeather(wc.w); return;
       case 'share': share(rinks[b.dataset.id]); return;
       case 'owner': openOwner(); return;
       case 'profile': useProfile(b.dataset.id); saveProfiles(); mineDay = null; rerender(); window.scrollTo(0, keepScroll); return;
