@@ -122,10 +122,10 @@
   useProfile(curId);
   var loc = null, locMsg = '';
   var homeDay = null, rinkDay = {}, exLimit = 40;
-  // Rinks tab: search, what to show, "near me" and how far back reports go (1 hour, 3 hours or today).
-  var RF = { q: '', show: 'all', near: false, win: '1' }, rkLimit = 25;
-  (function (o) { if (o && /^(all|saved|outdoor|indoor)$/.test(o.show)) RF.show = o.show; if (o && o.near) RF.near = true; if (o && /^(1|3|today)$/.test(o.win)) RF.win = o.win; })(store.get('rr:rinksf', null));
-  function saveRF() { store.set('rr:rinksf', { show: RF.show, near: RF.near, win: RF.win }); }
+  // Rinks tab: search, what to show and "near me".
+  var RF = { q: '', show: 'all', near: false }, rkLimit = 25;
+  (function (o) { if (o && /^(all|saved|outdoor|indoor)$/.test(o.show)) RF.show = o.show; if (o && o.near) RF.near = true; })(store.get('rr:rinksf', null));
+  function saveRF() { store.set('rr:rinksf', { show: RF.show, near: RF.near }); }
   var rinkTab = {};
   var map = null, layer = null, meMarker = null;
   var owner = store.get('rr:owner', false);
@@ -511,15 +511,26 @@
     var t = repKeys(r).map(function (k) { return '<span class="rt ' + (TONE[k] || '') + '">' + TAGWORD[k] + '</span>'; }).concat(extra || []);
     return t.length ? '<div class="rts">' + t.join('') + '</div>' : '';
   }
-  // How far back the Rinks list and a rink's "Right now" look: the last hour, 3 hours, or since midnight.
-  var WIN = { '1': 'Last hour', '3': '3 hours', today: 'Today' };
-  var WINLONG = { '1': 'the last hour', '3': 'the last 3 hours', today: 'today' };
-  function winStart() {
-    if (RF.win === 'today') { var t = now(), d = new Date(); return d.getTime() - t.min * 60000 - d.getSeconds() * 1000 - d.getMilliseconds(); }
-    return Date.now() - (+RF.win) * 3600000;
+  // Which reports tell you about a session today. On now: reports since an hour before it started (at most 3 hours back),
+  // since conditions just before it still apply. Later today: reports from the last 2 hours. Other times: none.
+  function sessWindow(s, t) {
+    if (s.d !== t.date) return null;
+    var st = state(s, t);
+    if (st === 'on') return Math.max(Date.now() - (t.min - s.sm + 60) * 60000, Date.now() - 3 * 3600000);
+    if (st === 'later') return Date.now() - 2 * 3600000;
+    return null;
   }
-  function inWin(list) { var w = winStart(); return (list || []).filter(function (x) { return new Date(x.created_at).getTime() >= w; }); }
+  function since(list, from) { return (list || []).filter(function (x) { return new Date(x.created_at).getTime() >= from; }); }
   function visibleReps(list) { return list.filter(function (x) { return !x.hidden; }); }
+  // The newest word on the ice, the crowd and whether it's open, from a list of reports (newest first).
+  function summary(list) {
+    var pick = {};
+    list.forEach(function (x) { ['ice', 'crowd', 'open_status'].forEach(function (k) { if (x[k] && !pick[k]) pick[k] = x[k]; }); });
+    return pick;
+  }
+  function windowWords(s, t, from) {
+    return state(s, t) === 'on' ? 'since ' + torTime(new Date(from).toISOString()).time : 'in the last 2 hours';
+  }
 
   // Recent reports at every rink (the last day), for the Rinks list and the map's pins. Kept for a minute.
   var live = { at: 0, by: {}, busy: false };
@@ -534,10 +545,18 @@
       if (res.error) throw res.error;
       var by = {};
       res.data.forEach(function (x) { if (!x.hidden) (by[x.rink_id] = by[x.rink_id] || []).push(x); });
-      live = { at: Date.now(), by: by, busy: false };
+      live = { at: Date.now(), by: by, busy: false, pending: false };
       if (map && !mapwrap.hidden) drawMarkers();
-      if (curHash() === 'rinks') drawRinkList();
+      liveRefresh();
     }, function () { live.busy = false; live.at = Date.now() - 45000; });
+  }
+  // Shows new reports on the schedule on screen, but not while a sheet is open over it: that waits until it closes.
+  function liveRefresh() {
+    if (sheet.open) { live.pending = true; return; }
+    live.pending = false;
+    var h = curHash(), y = window.scrollY;
+    if (h === 'explore') renderResults();
+    else if (h === 'home' || (h.indexOf('rink-') === 0 && (rinkTab[decodeURIComponent(h.slice(5))] || 'sched') === 'sched')) { rerender(); window.scrollTo(0, y); }
   }
   function latestRep(id) { return (live.by[id] || [])[0] || null; }
 
@@ -587,35 +606,22 @@
         (s.data || []).forEach(function (x) { if (x.signedUrl) entry.urls[x.path] = x.signedUrl; });
       });
     }).then(function () { drawReports(id); }, function (err) {
-      var el = document.getElementById('replist');
+      var el = document.getElementById('sessreps');
       if (el && el.dataset.rink === id) el.innerHTML = '<p class="muted small">Reports couldn\u2019t load: ' + esc(errText(err)) + '</p>';
     });
   }
-  function reportsPane(id) {
-    return '<div class="win"><span>Reports from</span>' + seg('rwin', RF.win, WIN) + '</div>' +
-      '<div id="replist" data-rink="' + esc(id) + '"><p class="muted small">Loading reports\u2026</p></div>';
-  }
-  // "Right now": the newest word on the ice, the crowd and whether it's open, from reports in the chosen time.
-  function nowBox(list) {
-    if (!list.length) return '<div class="nowbox none"><h3>Right now</h3><p>No reports in ' + WINLONG[RF.win] + '. Been there lately? Send one.</p></div>';
-    var pick = {};
-    list.forEach(function (x) { ['ice', 'crowd', 'open_status'].forEach(function (k) { if (x[k] && !pick[k]) pick[k] = x[k]; }); });
-    return '<div class="nowbox"><h3>Right now</h3>' + tagChips(pick) +
-      '<p>From ' + list.length + (list.length === 1 ? ' report' : ' reports') + ' in ' + WINLONG[RF.win] + ' \u00b7 latest ' + ago(list[0].created_at) + '</p></div>';
-  }
+  // A session's reports in its sheet: "Right now", each report, and a button to send one.
   function drawReports(id) {
-    refreshRinkBits(id);
-    var el = document.getElementById('replist'), c = repCache[id];
+    var el = document.getElementById('sessreps'), c = repCache[id];
     if (!el || el.dataset.rink !== id || !c) return;
-    var w = winStart(), recent = [], older = [];
-    c.list.forEach(function (x) { (new Date(x.created_at).getTime() >= w ? recent : older).push(x); });
-    var card = function (x) { return repCard(x, c.urls); };
-    var h = nowBox(visibleReps(recent)) + '<button type="button" class="btn pri wide" data-act="report" data-id="' + esc(id) + '">+ Send a report</button>' +
-      recent.map(card).join('');
-    if (older.length) {
-      h += recent.length ? '<details class="more"><summary>Earlier this week (' + older.length + ')</summary>' + older.map(card).join('') + '</details>'
-        : '<h3 class="revh">Earlier this week</h3>' + older.map(card).join('');
-    } else if (!recent.length) h += '<p class="muted small">No reports this week. Be the first: it earns icebucks.</p>';
+    var s = sessions[+el.dataset.i], t = now(), from = sessWindow(s, t);
+    if (from == null) { el.innerHTML = ''; return; }
+    var list = since(c.list, from), vis = visibleReps(list), words = windowWords(s, t, from), pick = summary(vis);
+    var h = '<div class="nowbox' + (vis.length ? '' : ' none') + '"><h3>Right now</h3>' +
+      (vis.length ? tagChips(pick) + '<p>From ' + vis.length + (vis.length === 1 ? ' report ' : ' reports ') + words + ' \u00b7 latest ' + ago(vis[0].created_at) + '</p>'
+        : '<p>No reports ' + words + '. Here now? Send one.</p>') + '</div>' +
+      '<button type="button" class="btn pri wide" data-act="report" data-id="' + esc(id) + '">+ Send a report</button>';
+    h += list.map(function (x) { return repCard(x, c.urls); }).join('');
     el.innerHTML = h;
   }
   function repCard(r, urls) {
@@ -646,12 +652,44 @@
     if (!sb) startAuth().then(run, function () { openAccount(); }); else run();
   }
   function showSheet() { if (!sheet.open) { if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', ''); } }
+  // Reports can only be sent from within 1 km of the rink, so they describe what's really there.
+  // The phone checks its own location: it isn't sent with the report or saved anywhere.
+  var NEAR_KM = 1, repFrom = null;
+  // Closing a report returns to the session it was opened from.
+  function backBtn(label, pri) {
+    return '<button type="button" class="btn' + (pri ? ' pri' : '') + '" ' + (repFrom != null ? 'data-act="sess" data-i="' + repFrom + '"' : 'data-act="closesheet"') + '>' + label + '</button>';
+  }
+  function checkNear(r, done) {
+    if (!navigator.geolocation) { done(false, 'Your browser can\u2019t share a location, so it can\u2019t check you\u2019re at the rink.'); return; }
+    navigator.geolocation.getCurrentPosition(function (p) {
+      loc = { lat: p.coords.latitude, lng: p.coords.longitude };
+      var d = km(loc, r), acc = (p.coords.accuracy || 0) / 1000;
+      if (d <= NEAR_KM) { done(true, d); return; }
+      if (acc > NEAR_KM && d - acc <= NEAR_KM) { done(false, 'Your phone couldn\u2019t tell closely enough where you are. Turn on precise location, or step outside, and try again.'); return; }
+      done(false, 'You\u2019re ' + fmtKm(d) + ' from ' + r.name + '. Reports can only be sent from within ' + NEAR_KM + ' km of the rink, so everyone can trust them.');
+    }, function (err) {
+      done(false, err && err.code === 1 ? 'To send a report, allow location for this site in your browser settings. It\u2019s only used on your phone to check you\u2019re at the rink, and isn\u2019t sent or saved.'
+        : 'Your location couldn\u2019t be found. Check that location is on and try again.');
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  }
   function openReportForm(id) {
+    var r = rinks[id], se = document.getElementById('sessreps');
+    if (!r) return;
+    if (se) repFrom = +se.dataset.i; else if (!document.getElementById('repform')) repFrom = null;
     needPlayer(function () {
-      repDraft = { rink: id, ice: null, crowd: null, open: null, note: '', photo: null, photoUrl: null, more: false, sent: null, busy: false, err: '' };
-      document.getElementById('sheet-body').innerHTML = '<div id="repform"></div>';
+      document.getElementById('sheet-body').innerHTML = '<div id="repform"><h2 id="sheet-title" style="margin:0">Rink report</h2><p class="muted" style="margin:6px 0 0">Checking you\u2019re at ' + esc(r.name) + '\u2026</p></div>';
       showSheet();
-      drawReportForm();
+      checkNear(r, function (ok, info) {
+        var el = document.getElementById('repform');
+        if (!el) return;
+        if (!ok) {
+          el.innerHTML = '<h2 id="sheet-title" style="margin:0 0 8px">Are you at the rink?</h2><p>' + esc(info) + '</p>' +
+            '<div class="btnrow"><button type="button" class="btn pri" data-act="report" data-id="' + esc(id) + '">Try again</button>' + backBtn('Back') + '</div>';
+          return;
+        }
+        repDraft = { rink: id, ice: null, crowd: null, open: null, note: '', photo: null, photoUrl: null, more: false, sent: null, busy: false, err: '', near: info, checked: Date.now() };
+        drawReportForm();
+      });
     });
   }
   function estimate() { return rv('quick_report') + (repDraft.note.trim().length >= 20 ? rv('note') : 0); }
@@ -673,10 +711,11 @@
         (s.earned > 0 ? '<p class="earned">' + ibs('+' + s.earned) + ' icebucks</p>' : '<p>You\u2019ve earned the most icebucks for today, but your report still helps other skaters.</p>') +
         (s.photo_pending ? '<p class="muted small">Your photo shows once it\u2019s approved. You\u2019ll get ' + rv('photo_approved') + ' more icebucks then.</p>' : '') +
         '<p class="small">You have ' + ibs(me.icebucks) + ' icebucks.</p>' +
-        '<div class="btnrow"><button type="button" class="btn pri" data-act="pview" data-v="avatar">Spend icebucks</button><button type="button" class="btn" data-act="closesheet">Done</button></div>';
+        '<div class="btnrow"><button type="button" class="btn pri" data-act="pview" data-v="avatar">Spend icebucks</button>' + backBtn('Done') + '</div>';
       return;
     }
-    el.innerHTML = '<h2 id="sheet-title" style="margin:0">Rink report</h2><p class="muted small" style="margin:2px 0 12px">' + esc(r ? r.name : '') + '. Tap what you see, then send.</p>' + warn(d.err) +
+    el.innerHTML = '<h2 id="sheet-title" style="margin:0">Rink report</h2><p class="muted small" style="margin:2px 0 12px">' + esc(r ? r.name : '') +
+      ' \u00b7 you\u2019re ' + fmtKm(d.near) + ' away. Tap what you see, then send.</p>' + warn(d.err) +
       tagGroup('ice', 'Ice', ICE) + tagGroup('crowd', 'How busy', CROWD) + tagGroup('open', 'Is it open?', OPEN) +
       '<details class="more" id="repmore"' + (d.more || d.note || d.photo ? ' open' : '') + '><summary>Add a note or photo for more icebucks</summary>' +
       '<label class="flabel" for="repnote" style="margin-top:8px">Note</label><textarea id="repnote" maxlength="500" placeholder="For example: Nets are out and the ice was just flooded">' + esc(d.note) + '</textarea>' +
@@ -686,7 +725,7 @@
         : '<label class="btn small"><input type="file" accept="image/*" id="repphoto" hidden>Add a photo</label>') +
       '<p class="muted small" style="margin:6px 0 0">Photos show once they\u2019re approved (+' + rv('photo_approved') + ' icebucks). Show the rink, not people: no faces of people you don\u2019t know.</p></details>' +
       '<div class="btnrow"><button type="button" class="btn pri" id="repsend" data-act="repsend"' + (d.busy ? ' disabled' : '') + '>' +
-      (d.busy ? 'Sending\u2026' : 'Send report ' + ibs('+' + estimate())) + '</button><button type="button" class="btn" data-act="closesheet">Cancel</button></div>';
+      (d.busy ? 'Sending\u2026' : 'Send report ' + ibs('+' + estimate())) + '</button>' + backBtn('Cancel') + '</div>';
     var more = document.getElementById('repmore');
     more.addEventListener('toggle', function () { d.more = more.open; });
     bindFile('repphoto', function (f) {
@@ -698,6 +737,15 @@
   function sendReport() {
     var d = repDraft, path = null;
     if (!d.ice && !d.crowd && !d.open && !d.note.trim() && !d.photo) { d.err = 'Pick at least one thing to report.'; drawReportForm(); return; }
+    // If the form sat open for a while, check again that the person is still at the rink.
+    if (Date.now() - d.checked > 10 * 60000) {
+      d.busy = true; drawReportForm();
+      checkNear(rinks[d.rink], function (ok, info) {
+        d.busy = false;
+        if (ok) { d.near = info; d.checked = Date.now(); sendReport(); } else { d.err = info; drawReportForm(); }
+      });
+      return;
+    }
     d.busy = true; d.err = ''; drawReportForm();
     var upload = Promise.resolve();
     if (d.photo) {
@@ -709,9 +757,9 @@
     }).then(function (res) {
       if (res.error) { if (path) sb.storage.from('report-photos').remove([path]); throw res.error; }
       d.sent = res.data; d.busy = false; setMe(res.data.player);
-      delete repCache[d.rink]; live.at = 0;
+      delete repCache[d.rink];
       drawReportForm();
-      loadReports(d.rink, true);
+      loadReports(d.rink, true); loadLive(true);
     }).catch(function (err) { d.busy = false; d.err = errText(err); drawReportForm(); });
   }
   function flagReport(btn) {
@@ -723,13 +771,13 @@
   }
   function deleteReport(btn) {
     if (!confirm('Delete your report?')) return;
-    var id = +btn.dataset.id, box = document.getElementById('replist');
+    var id = +btn.dataset.id, box = document.getElementById('sessreps');
     var r = null;
     Object.keys(repCache).forEach(function (k) { repCache[k].list.forEach(function (x) { if (x.id === id) r = x; }); });
     sb.rpc('delete_my_report', { p_id: id }).then(function (res) {
       if (res.error) { alert(res.error.message); return; }
       if (r && r.photo_path) sb.storage.from('report-photos').remove([r.photo_path]);
-      live.at = 0;
+      loadLive(true);
       if (box) loadReports(box.dataset.rink, true);
     });
   }
@@ -1039,9 +1087,26 @@
     return '<button type="button" class="tl ' + st + '" data-act="sess" data-i="' + s.i + '">' +
       '<span class="tlt"><b>' + fmtClock(s.s) + '</b><small>' + fmtClock(s.e) + '</small></span>' +
       '<span class="tlc"><span class="tlh"><b>' + esc(cleanName(s.a.name)) + '</b><span class="pill">' + esc(ages(s.amin, s.amax)) + '</span></span>' +
-      '<span class="tlr">' + where + '</span>' + status + '</span></button>';
+      '<span class="tlr">' + where + '</span>' + status + tlReports(s, t, opts || { repShown: {} }) + '</span></button>';
   }
-  function timeline(list, t, opts) { return '<div class="tline">' + list.map(function (s) { return tlItem(s, t, opts); }).join('') + '</div>'; }
+  function timeline(list, t, opts) {
+    var o = Object.assign({ repShown: {} }, opts || {});
+    return '<div class="tline">' + list.map(function (s) { return tlItem(s, t, o); }).join('') + '</div>';
+  }
+  // Live reports on a session card (people testing sign-in): every session on now, or else the next one today at that rink.
+  // With opts.ask (a rink's own page, and saved rinks on Home), a session on now with no reports invites one.
+  function tlReports(s, t, opts) {
+    if (!(signinOn && SB_URL) || !live.at) return '';
+    var from = sessWindow(s, t), st = state(s, t);
+    if (from == null || (st !== 'on' && opts.repShown[s.r.id])) return '';
+    opts.repShown[s.r.id] = 1;
+    var list = since(live.by[s.r.id], from);
+    if (!list.length) return st === 'on' && opts.ask ? '<span class="tlrep none">No reports yet. Here now? Tap to send one.</span>' : '';
+    var x = list[0], p = x.players || {}, pick = summary(list);
+    return '<span class="tlrep"><span class="tlrh"><span class="repav xs">' + Avatar.svg(p.avatar) + '</span>' + tagChips(pick).replace(/<div/g, '<span').replace(/<\/div>/g, '</span>') + '</span>' +
+      (x.note ? '<span class="tlrn">\u201c' + esc(x.note) + '\u201d</span>' : '') +
+      '<span class="tlrm">' + (list.length === 1 ? '1 report' : list.length + ' reports') + ' ' + windowWords(s, t, from) + ' \u00b7 latest ' + ago(x.created_at) + '</span></span>';
+  }
   // Two weeks of days, seven on screen; a dot marks days with something on.
   function weekStrip(selected, today, act, marks) {
     var h = '<div class="week" role="group" aria-label="Day">';
@@ -1125,7 +1190,7 @@
       var past = list.filter(function (s) { return state(s, t) === 'past'; });
       var rest = list.filter(function (s) { return state(s, t) !== 'past'; });
       h += '<h2>' + label + ' at your rinks</h2>' + prefLine();
-      if (rest.length) h += timeline(rest, t);
+      if (rest.length) h += timeline(rest, t, { ask: true });
       else h += '<p class="empty-line">' + (past.length ? 'Nothing more today at your rinks.' : 'Nothing at your rinks ' + (day === t.date ? 'today' : 'this day') + '.') + '</p>';
       if (past.length) h += '<details class="more"><summary>Earlier today (' + past.length + ')</summary>' + timeline(past, t) + '</details>';
     }
@@ -1136,6 +1201,7 @@
     }
     view.innerHTML = h + footer();
     showSelectedDay();
+    loadLive();
   }
 
   // ---------- Explore: every drop-in session, by day ----------
@@ -1159,6 +1225,7 @@
     view.innerHTML = h + footer();
     showSelectedDay();
     renderResults();
+    loadLive();
   }
   function renderResults() {
     var t = now(), el = document.getElementById('results');
@@ -1203,41 +1270,35 @@
       '<div class="chips xchips rshow" role="group" aria-label="Show">' + Object.keys(RSHOW).map(function (k) {
         return '<button type="button" class="chip" data-act="rshow" data-v="' + k + '" aria-pressed="' + (RF.show === k) + '">' + RSHOW[k] + '</button>';
       }).join('') + '<button type="button" class="chip" data-act="rnear" aria-pressed="' + (RF.near && !!loc) + '">Near me</button></div></div>' +
-      (tester ? '<div class="win"><span>Reports from</span>' + seg('rwin', RF.win, WIN) + '</div>' : '') +
       (RF.near && locMsg ? '<p class="muted small" role="status">' + esc(locMsg) + '</p>' : '') +
       '<div id="rlist"></div>';
     view.innerHTML = h + footer();
     drawRinkList();
-    if (tester) { loadLive(); loadStats(); }
+    if (tester) loadStats();
   }
   function drawRinkList() {
     var el = document.getElementById('rlist');
     if (!el) return;
-    var t = now(), q = RF.q.trim().toLowerCase(), tester = !!(signinOn && SB_URL), recent = {};
+    var t = now(), q = RF.q.trim().toLowerCase();
     var list = rinkList.filter(function (r) {
       return (!q || (r.name + ' ' + (r.address || '') + ' ' + (r.district || '')).toLowerCase().indexOf(q) !== -1) &&
         (RF.show === 'all' || (RF.show === 'saved' ? isFav(r.id) : settingOk(r, RF.show)));
     });
-    if (tester) list.forEach(function (r) { recent[r.id] = inWin(live.by[r.id]); });
-    var withReps = tester ? list.filter(function (r) { return recent[r.id].length; }).length : 0;
-    // Near me: closest first. Otherwise rinks with fresh reports first (newest on top), then saved rinks, then A to Z.
+    // Near me: closest first. Otherwise saved rinks first, then A to Z.
     list = list.slice().sort(function (a, b) {
       if (RF.near && loc) return (distOf(a) || 999) - (distOf(b) || 999);
-      var ra = tester && recent[a.id][0], rb = tester && recent[b.id][0];
-      if (ra || rb) return !ra ? 1 : (!rb ? -1 : new Date(rb.created_at) - new Date(ra.created_at));
       return (isFav(b.id) - isFav(a.id)) || a.name.localeCompare(b.name);
     });
-    var h = '<p class="rlsum">' + list.length + (list.length === 1 ? ' rink' : ' rinks') +
-      (tester && live.at ? ' \u00b7 ' + withReps + ' with reports in ' + WINLONG[RF.win] : '') + '</p>';
+    var h = '<p class="rlsum">' + list.length + (list.length === 1 ? ' rink' : ' rinks') + '</p>';
     if (!list.length) {
       h += '<p class="empty-line">' + (RF.show === 'saved' && !q ? 'You haven\u2019t saved any rinks yet. Tap the heart on a rink to save it.' : 'No rinks match. Try another search.') + '</p>';
     }
     var shown = list.slice(0, rkLimit);
-    h += shown.map(function (r) { return rinkCard(r, t, tester ? recent[r.id] : null); }).join('');
+    h += shown.map(function (r) { return rinkCard(r, t); }).join('');
     if (list.length > shown.length) h += '<div class="btnrow"><button type="button" class="btn" data-act="rkmore">Show more (' + (list.length - shown.length) + ' left)</button></div>';
     el.innerHTML = h;
   }
-  function rinkCard(r, t, reps) {
+  function rinkCard(r, t) {
     var d = distOf(r), sub = [TYPE[r.type] || 'Rink'], S = rinkStatus(r, t), n = S.n;
     if (r.district) sub.push(r.district);
     if (d != null) sub.push(fmtKm(d));
@@ -1246,17 +1307,6 @@
         : 'Next: ' + esc(cleanName(n.a.name)) + ', ' + esc(n.d === t.date ? 'today' : dayLabel(n.d, t.date)) + ' at ' + fmtTime(n.s));
     var h = '<div class="rcard"><div class="rctop"><div><a class="rn" href="#rink-' + encodeURIComponent(r.id) + '">' + esc(r.name) + '</a>' +
       '<span class="sr">' + esc(sub.join(' \u00b7 ')) + '</span>' + rateLine(r.id) + '<span class="rcnext">' + next + '</span></div>' + favBtn(r) + '</div>';
-    if (reps) {
-      var x = reps[0];
-      if (x) {
-        var p = x.players || {};
-        h += '<div class="rcrep"><div class="repav sm">' + Avatar.svg(p.avatar) + '</div><div>' + tagChips(x) +
-          (x.note ? '<p class="rcnote">' + esc(x.note) + '</p>' : '') +
-          '<div class="rcmeta"><b>' + esc(p.username || 'Skater') + '</b> \u00b7 ' + esc(clockOf(x.created_at)) + ' \u00b7 ' + ago(x.created_at) + '</div></div></div>' +
-          (reps.length > 1 ? '<button type="button" class="rcmore" data-act="rinktab" data-id="' + esc(r.id) + '" data-v="reports"><span>' + (reps.length - 1) +
-            (reps.length === 2 ? ' more report' : ' more reports') + '</span><span aria-hidden="true">\u203a</span></button>' : '');
-      } else h += '<p class="rcnone">No reports in ' + WINLONG[RF.win] + '</p>';
-    }
     return h + '</div>';
   }
 
@@ -1448,12 +1498,11 @@
     else done(data.url);
   }
 
-  // ---------- Rink page: schedule, and (for people testing sign-in) live reports and reviews ----------
+  // ---------- Rink page: schedule (with live reports on today's sessions) and, for people testing sign-in, reviews ----------
   function rinkTabs(id, tab) {
-    var c = repCache[id], rc = revCache[id];
-    var nRep = c ? visibleReps(inWin(c.list)).length : 0;
+    var rc = revCache[id];
     var nRev = rc ? rc.list.filter(function (x) { return !x.hidden; }).length : (stats && stats[id] ? stats[id][0] : 0);
-    var o = { sched: 'Schedule', reports: 'Reports' + (nRep ? ' <small>' + nRep + '</small>' : ''), reviews: 'Reviews' + (nRev ? ' <small>' + nRev + '</small>' : '') };
+    var o = { sched: 'Schedule', reviews: 'Reviews' + (nRev ? ' <small>' + nRev + '</small>' : '') };
     return '<div class="seg rtabs" role="group" aria-label="Rink sections" id="rtabs">' + Object.keys(o).map(function (k) {
       return '<button type="button" data-act="rinktab" data-id="' + esc(id) + '" data-v="' + k + '" aria-pressed="' + (tab === k) + '">' + o[k] + '</button>';
     }).join('') + '</div>';
@@ -1468,7 +1517,7 @@
   function renderRink(id) {
     var r = rinks[id], t = now(), tester = !!(signinOn && SB_URL);
     if (!r) { view.innerHTML = '<a class="back" href="#rinks">\u2039 Back</a><p>That rink isn\u2019t in this week\u2019s City schedules.</p>' + footer(); return; }
-    var tab = tester ? (rinkTab[id] || 'sched') : 'sched';
+    var tab = tester && rinkTab[id] === 'reviews' ? 'reviews' : 'sched';
     var d = distOf(r);
     var facts = ['<span class="tag">' + esc(TYPE[r.type] || 'Rink') + '</span>'];
     if (r.district) facts.push('<span class="tag">' + esc(r.district) + '</span>');
@@ -1484,12 +1533,11 @@
       (amenText(r) ? '<p class="small amen">' + esc(amenText(r)) + '</p>' : '') +
       (r.ttc ? '<p class="muted small">TTC: ' + esc(r.ttc) + '</p>' : '');
     if (tester) h += rinkTabs(id, tab);
-    if (tab === 'reports') h += reportsPane(id);
-    else if (tab === 'reviews') h += reviewsPane(id);
+    if (tab === 'reviews') h += reviewsPane(id);
     else h += (tester ? '' : '<h2 class="schedh">Schedule</h2>') + schedulePane(id, t);
     view.innerHTML = h + footer();
     if (tab === 'sched') showSelectedDay();
-    if (tester) { loadStats(); loadReports(id); loadReviews(id); }
+    if (tester) { loadStats(); loadReviews(id); loadLive(); }
   }
   function schedulePane(id, t) {
     var day = rinkDay[id] || t.date, marks = {};
@@ -1497,7 +1545,7 @@
     var list = (byDate[day] || []).filter(function (s) { return s.r.id === id; });
     return '<div class="schedpane">' + weekStrip(day, t.date, 'rinkday', marks) +
       '<h3 class="dayh">' + esc(day === t.date ? 'Today' : longDate(day)) + '</h3>' +
-      (list.length ? timeline(list, t, { hideRink: true }) : '<p class="empty-line">No drop-in sessions scheduled this day.</p>') + '</div>';
+      (list.length ? timeline(list, t, { hideRink: true, ask: true }) : '<p class="empty-line">No drop-in sessions scheduled this day.</p>') + '</div>';
   }
 
   // ---------- Session sheet ----------
@@ -1517,12 +1565,14 @@
       '<p style="margin:14px 0 0"><a href="#rink-' + encodeURIComponent(r.id) + '" data-act="closesheet"><b>' + esc(r.name) + '</b></a><br><span class="muted">' + esc(r.address || '') + (distOf(r) != null ? ', ' + fmtKm(distOf(r)) + ' away' : '') + '</span></p>' +
       '<div class="btnrow"><a class="btn pri" href="' + directions(r) + '" target="_blank" rel="noopener">Directions</a>' +
       '<a class="btn" href="' + cityPage(r) + '" target="_blank" rel="noopener">City page</a>' +
-      (signinOn && SB_URL ? '<button type="button" class="btn" data-act="report" data-id="' + esc(r.id) + '">Report rink</button>' : '') +
-      '<button type="button" class="btn" data-act="closesheet">Close</button></div>';
-    if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', '');
+      '<button type="button" class="btn" data-act="closesheet">Close</button></div>' +
+      (signinOn && SB_URL && sessWindow(s, t) != null ? '<section class="sessreps"><div id="sessreps" data-rink="' + esc(r.id) + '" data-i="' + s.i + '"><p class="muted small">Loading reports\u2026</p></div></section>' : '');
+    showSheet();
+    if (document.getElementById('sessreps')) loadReports(r.id);
   }
   function closeSheet() { if (sheet.open) { if (sheet.close) sheet.close(); else sheet.removeAttribute('open'); } }
   sheet.addEventListener('click', function (e) { if (e.target === sheet) closeSheet(); });
+  sheet.addEventListener('close', function () { if (live.pending) liveRefresh(); });
 
   // ---------- Map ----------
   function loadLeaflet() {
@@ -1796,11 +1846,6 @@
         RF.near = !(RF.near && loc); saveRF(); rkLimit = 25;
         if (RF.near && !loc) { locate(function () { if (curHash() === 'rinks') renderRinks(); }); return; }
         b.setAttribute('aria-pressed', String(RF.near)); drawRinkList(); return;
-      case 'rwin':
-        RF.win = b.dataset.v; saveRF(); press('rwin', RF.win);
-        if (curHash() === 'rinks') drawRinkList();
-        else { var rl = document.getElementById('replist'); if (rl) drawReports(rl.dataset.rink); }
-        return;
       case 'rkmore': rkLimit += 25; drawRinkList(); return;
       case 'rinktab':
         rinkTab[b.dataset.id] = b.dataset.v;
@@ -1945,7 +1990,8 @@
         if (ch === 'map') { loadLive(); return; }
         if (sheet.open) return;
         if (ch === 'explore') { renderResults(); return; }
-        if (ch === 'rinks') { drawRinkList(); loadLive(); return; }
+        loadLive();
+        if (ch === 'rinks') { drawRinkList(); return; }
         if (ch.indexOf('rink-') === 0 && (rinkTab[decodeURIComponent(ch.slice(5))] || 'sched') !== 'sched') return;
         var y = window.scrollY; rerender(); window.scrollTo(0, y);
       }, 60000);
