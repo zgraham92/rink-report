@@ -113,5 +113,34 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(b.coordinates(geo), {"7": (43.6, -79.4), "8": (43.7, -79.5)})
 
 
+import build_closures as bc  # noqa: E402
+
+# Shaped like https://www.toronto.ca/data/parks/live/skate.json (December 2026).
+FEED = {"districts": None, "assets": [
+    {"LocationID": 798, "AssetID": 1001562, "PostedDate": "2026-12-17 14:45:47", "AssetName": "CENTENNIAL PARK - ETOBICOKE - Skate Trail",
+     "Reason": "Under Construction", "Comments": None, "Status": 0},
+    {"LocationID": 1053, "AssetID": 14267, "PostedDate": "2026-11-28 08:41:04", "AssetName": "Campbell Avenue Playground - Outdoor Artificial Ice Rink",
+     "Reason": "Maintenance/Repairs", "Comments": "Maintenance/ Repairs", "Status": 0},
+    {"LocationID": 330, "AssetID": 17333, "PostedDate": "2026-02-28 17:16:38", "AssetName": "East York Memorial Arena - Indoor Ice Rink",
+     "Reason": "Technical Issues", "Comments": "Please note that the elevator is currently out of service. ", "Status": 2},
+]}
+
+
+class ClosuresTest(unittest.TestCase):
+    def test_parse(self):
+        out = bc.parse(FEED)
+        self.assertEqual([c["id"] for c in out], ["798", "1053", "330"])  # newest first
+        trail, campbell, arena = out
+        self.assertEqual((trail["part"], trail["closed"], trail["posted"]), ("Skating trail", True, "2026-12-17T14:45"))
+        self.assertEqual(campbell["part"], "Outdoor rink")
+        self.assertIsNone(campbell["note"])  # same words as the reason
+        self.assertEqual((arena["part"], arena["closed"]), ("Indoor rink", False))
+        self.assertEqual(arena["note"], "Please note that the elevator is currently out of service.")
+
+    def test_empty_feed(self):
+        self.assertEqual(bc.parse({"assets": []}), [])
+        self.assertEqual(bc.parse({"assets": None}), [])
+
+
 if __name__ == "__main__":
     unittest.main()
