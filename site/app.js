@@ -710,6 +710,7 @@
         (s.earned > 0 ? '<p class="earned">' + ibs('+' + s.earned) + ' icebucks</p>' : '<p>You\u2019ve earned the most icebucks for today, but your report still helps other skaters.</p>') +
         (s.photo_pending ? '<p class="muted small">Your photo shows once it\u2019s approved. You\u2019ll get ' + rv('photo_approved') + ' more icebucks then.</p>' : '') +
         '<p class="small">You have ' + ibs(me.icebucks) + ' icebucks.</p>' +
+        '<p class="small">Something wrong at the rink? <button type="button" class="linkbtn" data-act="t311" data-id="' + esc(d.rink) + '" data-v="rep">Tell Toronto 311</button></p>' +
         '<div class="btnrow"><button type="button" class="btn pri" data-act="pview" data-v="avatar">Spend icebucks</button>' + backBtn('Done') + '</div>';
       return;
     }
@@ -779,6 +780,134 @@
       loadLive(true);
       if (box) loadReports(box.dataset.rink, true);
     });
+  }
+
+  // ---------- Toronto 311: email or call the City about a problem at a rink ----------
+  // The City has no way for apps to file rink requests directly (its Open311 link only takes a few request types from approved apps),
+  // so this writes the request for the person and opens their own mail app, addressed to 311. Nothing is sent by Rink Report.
+  var T311 = { ice: 'Ice needs work', closed: 'Closed when it should be open', water: 'Snow or water on the ice', lights: 'Lights out',
+    boards: 'Boards, nets or gates broken', rooms: 'Change room or washroom', unsafe: 'Something unsafe', other: 'Something else' };
+  var T311_MAIL = '311@toronto.ca', T311_OUTSIDE = '416-392-2489', t3 = null;
+  function open311(id, fromReport) {
+    var r = rinks[id];
+    if (!r) return;
+    t3 = { rink: id, kinds: [], note: '' };
+    if (fromReport && repDraft && repDraft.rink === id) {
+      if (repDraft.ice === 'rough' || repDraft.ice === 'slushy') t3.kinds.push(repDraft.ice === 'slushy' ? 'water' : 'ice');
+      if (repDraft.open === 'closed') t3.kinds.push('closed');
+      t3.note = repDraft.note.trim();
+    }
+    document.getElementById('sheet-body').innerHTML = '<div id="t311" class="t311"></div>';
+    draw311(); showSheet(); sheet.scrollTop = 0;
+  }
+  function mail311() {
+    var r = rinks[t3.rink], when = new Date().toLocaleString('en-CA', { timeZone: 'America/Toronto', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    var lines = ['Rink: ' + r.name];
+    if (r.address) lines.push('Address: ' + r.address);
+    lines.push('Problem: ' + (t3.kinds.length ? t3.kinds.map(function (k) { return T311[k]; }).join('; ') : ''));
+    lines.push('Details: ' + t3.note.trim(), 'Seen: ' + when, '');
+    return { subject: 'Rink problem: ' + r.name, body: lines.join('\r\n') };
+  }
+  function mail311Href() {
+    var m = mail311();
+    return 'mailto:' + T311_MAIL + '?subject=' + encodeURIComponent(m.subject) + '&body=' + encodeURIComponent(m.body);
+  }
+  function draw311() {
+    var el = document.getElementById('t311'), r = t3 && rinks[t3.rink];
+    if (!el || !r) return;
+    el.innerHTML = '<h2 id="sheet-title" style="margin:0">Tell Toronto 311</h2><p class="muted small" style="margin:2px 0 10px">' + esc(r.name) + (r.address ? ' \u00b7 ' + esc(r.address) : '') + '</p>' +
+      '<p class="small" style="margin:0 0 12px">311 looks after City rinks. Pick what\u2019s wrong, add details, then email or call. The email opens in your own mail app, so 311 can reply to you.</p>' +
+      '<span class="flabel">What\u2019s wrong?</span><div class="chips" role="group" aria-label="What\u2019s wrong?">' + Object.keys(T311).map(function (k) {
+        return '<button type="button" class="chip" data-act="t311k" data-v="' + k + '" aria-pressed="' + (t3.kinds.indexOf(k) !== -1) + '">' + T311[k] + '</button>';
+      }).join('') + '</div>' +
+      '<label class="flabel" for="t311note">Details</label><textarea id="t311note" maxlength="1000" placeholder="For example: The rink was locked at 7 pm during public skating">' + esc(t3.note) + '</textarea>' +
+      '<div class="btnrow"><a class="btn pri" id="t311mail" href="' + esc(mail311Href()) + '">Email 311</a><a class="btn" href="tel:311">Call 311</a>' +
+      '<button type="button" class="btn" data-act="t311copy">Copy details</button><button type="button" class="btn" data-act="closesheet">Close</button></div>' +
+      '<p class="muted small" id="t311msg" role="status" style="margin:10px 0 0">Outside Toronto, call ' + T311_OUTSIDE + '. In an emergency, call 911.</p>';
+    var ta = document.getElementById('t311note');
+    ta.addEventListener('input', function () { t3.note = ta.value; document.getElementById('t311mail').href = mail311Href(); });
+  }
+  function copy311() {
+    var m = mail311(), text = m.subject + '\n\n' + m.body.replace(/\r\n/g, '\n'), msg = document.getElementById('t311msg');
+    var done = function (ok) { if (msg) msg.textContent = ok ? 'Copied. Paste it into an email to ' + T311_MAIL + ' or read it out when you call 311.' : 'Couldn\u2019t copy. Use Email 311 instead.'; };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); }); else done(false);
+  }
+
+  // ---------- "Are you at the rink?" prompt ----------
+  // While the app is open, it asks for a report once someone has stayed within 100 m of a rink for 5 minutes without moving fast,
+  // at most once per rink a day. That skips people driving past or walking by. It never asks for location by itself: it only watches
+  // when location is already allowed, and the person can turn it off in the profile panel. The location stays on the phone.
+  // nudgeStep() holds the rules with no browser code, so a phone app can reuse them with background location later.
+  var NUDGE_M = 100, NUDGE_STAY = 5 * 60000, NUDGE_FAST = 3; // metres, milliseconds, metres per second (about 11 km/h)
+  var nudge = { watch: null, timer: null, rink: null, since: 0, last: null };
+  function nudgeOn() { return !!(signinOn && SB_URL) && store.get('rr:nudge', true) !== false; }
+  // One location reading: { lat, lng, acc (m), speed (m/s or null), t (ms) }. Returns the rink to ask about, or null.
+  function nudgeStep(st, fix, list) {
+    if (fix.acc > NUDGE_M) return null; // too rough to tell; keep the timer as it is
+    var sp = fix.speed;
+    // Without a speed from the phone, work it out from the last reading at least 10 seconds ago (closer readings jitter too much).
+    if (sp == null || isNaN(sp)) { sp = null; if (st.last && fix.t - st.last.t >= 10000) sp = km(st.last, fix) * 1000 / ((fix.t - st.last.t) / 1000); }
+    if (!st.last || fix.t - st.last.t >= 10000) st.last = fix;
+    if (sp != null && sp > NUDGE_FAST) { st.rink = null; return null; }
+    var best = null, bd = Infinity;
+    list.forEach(function (r) { if (r.lat == null) return; var d = km(fix, r) * 1000; if (d < bd) { bd = d; best = r; } });
+    if (!best || bd > NUDGE_M) {
+      if (st.rink && (!rinks[st.rink] || km(fix, rinks[st.rink]) * 1000 > NUDGE_M * 1.5)) st.rink = null;
+      return null;
+    }
+    if (st.rink !== best.id) { st.rink = best.id; st.since = fix.t; return null; }
+    return fix.t - st.since >= NUDGE_STAY ? best : null;
+  }
+  function onNudgeFix(p) {
+    var c = p.coords;
+    loc = { lat: c.latitude, lng: c.longitude };
+    var r = nudgeStep(nudge, { lat: c.latitude, lng: c.longitude, acc: c.accuracy || 0, speed: c.speed, t: p.timestamp || Date.now() }, rinkList);
+    if (r) showNudge(r);
+  }
+  function startNudge(force) {
+    if (!nudgeOn() || !navigator.geolocation || nudge.watch != null || document.hidden || !rinkList.length) return;
+    var go = function () {
+      if (nudge.watch != null || document.hidden) return;
+      nudge.watch = navigator.geolocation.watchPosition(onNudgeFix, function () {}, { enableHighAccuracy: true, maximumAge: 30000, timeout: 60000 });
+      // Someone standing still may get no new readings, so check the clock as well.
+      nudge.timer = setInterval(function () {
+        if (nudge.rink && nudge.last && Date.now() - nudge.since >= NUDGE_STAY) showNudge(rinks[nudge.rink]);
+      }, 30000);
+    };
+    if (force) { go(); return; }
+    if (!navigator.permissions || !navigator.permissions.query) return;
+    navigator.permissions.query({ name: 'geolocation' }).then(function (q) { if (q.state === 'granted') go(); }, function () {});
+  }
+  function stopNudge() {
+    if (nudge.watch != null) navigator.geolocation.clearWatch(nudge.watch);
+    if (nudge.timer) clearInterval(nudge.timer);
+    nudge.watch = null; nudge.timer = null; nudge.rink = null; nudge.last = null;
+  }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) stopNudge(); else startNudge(); });
+  function hideNudge() { var n = document.getElementById('nudge'); if (n) n.remove(); }
+  function showNudge(r) {
+    if (!r || sheet.open || document.getElementById('nudge')) return;
+    var today = now().date, asked = store.get('rr:nudged', {});
+    if (asked[r.id] === today) return;
+    var keep = {}; Object.keys(asked).forEach(function (k) { if (asked[k] === today) keep[k] = today; });
+    keep[r.id] = today; store.set('rr:nudged', keep);
+    var n = document.createElement('div');
+    n.className = 'nudge'; n.id = 'nudge'; n.setAttribute('role', 'dialog'); n.setAttribute('aria-label', 'Send a rink report');
+    n.innerHTML = '<p><b>At ' + esc(r.name) + '?</b> Let other skaters know how the ice is and earn icebucks.</p>' +
+      '<div class="btnrow"><button type="button" class="btn pri small" data-act="nudgego" data-id="' + esc(r.id) + '">Send a report</button>' +
+      '<button type="button" class="btn small" data-act="nudgeno">Not now</button>' +
+      '<button type="button" class="linkbtn mutedbtn" data-act="nudgeoff">Stop asking</button></div>';
+    document.body.appendChild(n);
+    setTimeout(function () { if (n.parentNode) n.remove(); }, 3 * 60000);
+  }
+  function setNudge(on) {
+    store.set('rr:nudge', on);
+    if (!on) { stopNudge(); hideNudge(); return; }
+    if (!navigator.geolocation) return;
+    // Turning it on is the one time it asks for location, so the browser's question comes right after the person's tap.
+    navigator.geolocation.getCurrentPosition(function (p) { loc = { lat: p.coords.latitude, lng: p.coords.longitude }; startNudge(true); },
+      function () { hubMsg = 'Allow location for this site in your browser settings so Rink Report can tell when you\u2019re at a rink.'; if (hubOpen()) drawHub(); },
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
   }
 
   // ---------- Rink reviews: stars, highlights and a few words, one per person per rink ----------
@@ -1163,7 +1292,7 @@
   // ---------- City closures and notices ----------
   // data/closures.json is copied from the City's "Ice Rink Closures & Service Alerts" page every half hour
   // by the publish workflow (scripts/build_closures.py), because the City's site can't be read from here directly.
-  var closures = { by: {}, list: [], at: null, page: STATUS_URL }, clOpen = false;
+  var closures = { by: {}, list: [], at: null, page: STATUS_URL };
   function setClosures(j) {
     if (!j || !j.closures) return;
     var by = {}, list = j.closures.filter(function (c) { return rinks[c.id]; });
@@ -1212,34 +1341,14 @@
     return '<div class="closures' + (closedAt(id).length ? ' isclosed' : '') + '"><h3>City notices</h3><ul class="cls">' +
       list.map(function (c) { return clItem(c, false); }).join('') + '</ul>' + clSource() + '</div>';
   }
-  // Home: notices at saved rinks, and how many City rinks are closed.
+  // Home: notices at saved rinks only. Other rinks' notices show on their own pages and as a badge in the Rinks list.
   function homeClosures() {
+    if (!favs.length) return '';
     if (!closures.at) return staleClosures();
     var mine = closures.list.filter(function (c) { return isFav(c.id); });
-    var closed = {}; closures.list.forEach(function (c) { if (c.closed) closed[c.id] = 1; });
-    var n = Object.keys(closed).length, h = '';
-    if (mine.length) {
-      h += '<div class="closures' + (mine.some(function (c) { return c.closed; }) ? ' isclosed' : '') + '"><h3>City notices at your rinks</h3><ul class="cls">' +
-        mine.map(function (c) { return clItem(c, true); }).join('') + '</ul>' + clSource() + '</div>';
-    }
-    if (closures.list.length) {
-      h += '<button type="button" class="clline" data-act="clshow"><span>' + ICON.warn + ' ' +
-        (n ? n + (n === 1 ? ' City rink is' : ' City rinks are') + ' closed' : 'No City rinks are closed') +
-        (closures.list.length > n ? ', ' + (closures.list.length - (closures.list.filter(function (c) { return c.closed; }).length)) + ' with notices' : '') +
-        '</span><span class="chev" aria-hidden="true">\u203a</span></button>';
-    } else {
-      h += '<p class="muted small clnone">No City rink closures right now. ' + checkedWords() + '.</p>';
-    }
-    return h;
-  }
-  // Rinks: every closure and notice, folded away until opened.
-  function rinksClosures() {
-    if (!closures.at) return staleClosures();
-    var list = closures.list, nc = list.filter(function (c) { return c.closed; }).length;
-    if (!list.length) return '<p class="muted small clnone">No City rink closures right now. ' + checkedWords() + '.</p>';
-    return '<details class="closures cld' + (nc ? ' isclosed' : '') + '" id="cld"' + (clOpen ? ' open' : '') + '><summary><b>City closures and notices</b> <span class="muted">' +
-      (nc ? nc + ' closed' : '') + (nc && list.length > nc ? ', ' : '') + (list.length > nc ? (list.length - nc) + (list.length - nc === 1 ? ' notice' : ' notices') : '') + '</span></summary>' +
-      '<ul class="cls">' + list.map(function (c) { return clItem(c, true); }).join('') + '</ul>' + clSource() + '</details>';
+    if (!mine.length) return '';
+    return '<div class="closures' + (mine.some(function (c) { return c.closed; }) ? ' isclosed' : '') + '"><h3>City notices at your rinks</h3><ul class="cls">' +
+      mine.map(function (c) { return clItem(c, true); }).join('') + '</ul>' + clSource() + '</div>';
   }
   function clBadge(r) {
     var c = closedAt(r.id);
@@ -1360,11 +1469,9 @@
         return '<button type="button" class="chip" data-act="rshow" data-v="' + k + '" aria-pressed="' + (RF.show === k) + '">' + RSHOW[k] + '</button>';
       }).join('') + '<button type="button" class="chip" data-act="rnear" aria-pressed="' + (RF.near && !!loc) + '">Near me</button></div></div>' +
       (RF.near && locMsg ? '<p class="muted small" role="status">' + esc(locMsg) + '</p>' : '') +
-      rinksClosures() + '<div id="rlist"></div>';
+      '<div id="rlist"></div>';
     view.innerHTML = h + footer();
     drawRinkList();
-    var cd = document.getElementById('cld');
-    if (cd) cd.addEventListener('toggle', function () { clOpen = cd.open; });
     if (tester) loadStats();
   }
   function drawRinkList() {
@@ -1440,6 +1547,8 @@
     h += '<div class="menu">' +
       mrow('hub', 'rinks', HEART, 'My rinks', favs.length ? favs.length + ' saved' : 'None saved yet') +
       mrow('hub', 'prefs', ICON.person, 'My skater', (signed ? 'Your look, ' : '') + esc(p.name) + ' \u00b7 ' + (kinds.length ? kinds.join(', ') : 'All activities')) +
+      (signinOn && SB_URL ? mrow('nudgeset', '', ICON.check, 'Report reminders: ' + (nudgeOn() ? 'On' : 'Off'),
+        nudgeOn() ? 'Asks for a report after 5 minutes at a rink, with the app open' : 'Tap to have the app ask when you\u2019re at a rink') : '') +
       (signinOn && !user ? mrow('account', '', ICON.person, 'Sign in', 'Earn icebucks, build an avatar and send rink reports') : '') +
       (me && me.admin ? mrow('review', '', ICON.check, 'Review reports and reviews', 'Photos, flagged reports and flagged reviews') + mrow('hub', 'inbox', ICON.inbox, 'Feedback inbox', 'Messages sent from the app') : '') +
       '</div><div class="menu">' +
@@ -1626,7 +1735,8 @@
       '<div class="facts">' + facts.join('') + '</div>' +
       '<div class="btnrow"><a class="btn pri small" href="' + directions(r) + '" target="_blank" rel="noopener">Directions</a>' +
       '<a class="btn small" href="' + cityPage(r) + '" target="_blank" rel="noopener">City page</a>' +
-      '<button type="button" class="btn small" data-act="share" data-id="' + esc(r.id) + '">Share</button></div>' +
+      '<button type="button" class="btn small" data-act="share" data-id="' + esc(r.id) + '">Share</button>' +
+      '<button type="button" class="btn small" data-act="t311" data-id="' + esc(r.id) + '">Tell 311</button></div>' +
       (amenText(r) ? '<p class="small amen">' + esc(amenText(r)) + '</p>' : '') +
       (r.ttc ? '<p class="muted small">TTC: ' + esc(r.ttc) + '</p>' : '') + rinkClosures(id);
     if (tester) h += rinkTabs(id, tab);
@@ -1863,7 +1973,7 @@
     var h = '<button type="button" data-act="wx" aria-expanded="' + wxOpen + '"><b>' + deg(w.t) + 'C</b> ' + esc(word) + '</button>';
     if (wxOpen) {
       h += '<div class="wxmore">Feels like ' + deg(w.f) + '. Today ' + deg(w.lo) + ' to ' + deg(w.hi) + ', ' + (w.pop || 0) + '% chance of rain or snow. Wind ' + Math.round(w.wind) + ' km/h.' +
-        (wet || w.t >= 8 ? '<br><b>Rain or mild weather can close outdoor rinks.</b> <button type="button" class="linkbtn" data-act="clshow">See closures</button>' : '') +
+        (wet || w.t >= 8 ? '<br><b>Rain or mild weather can close outdoor rinks.</b> City notices show on each rink\u2019s page.' : '') +
         '<br><span class="muted">Weather: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></span></div>';
     }
     wxBox.innerHTML = h;
@@ -1961,7 +2071,6 @@
         });
         renderResults(); return;
       case 'rview': location.hash = b.dataset.v === 'map' ? '#map' : '#rinks'; return;
-      case 'clshow': clOpen = true; if (curHash() === 'rinks') { rerender(); } else location.hash = '#rinks'; return;
       case 'rshow': RF.show = b.dataset.v; saveRF(); rkLimit = 25; press('rshow', RF.show); drawRinkList(); return;
       case 'rnear':
         RF.near = !(RF.near && loc); saveRF(); rkLimit = 25;
@@ -2023,6 +2132,16 @@
       case 'rvphoto': reviewAct(b, 'photo'); return;
       case 'rvmod': reviewAct(b, 'mod'); return;
       case 'report': openReportForm(b.dataset.id); return;
+      case 't311': open311(b.dataset.id, b.dataset.v === 'rep'); return;
+      case 't311k':
+        var tk = t3.kinds.indexOf(b.dataset.v);
+        if (tk === -1) t3.kinds.push(b.dataset.v); else t3.kinds.splice(tk, 1);
+        b.setAttribute('aria-pressed', String(tk === -1)); document.getElementById('t311mail').href = mail311Href(); return;
+      case 't311copy': copy311(); return;
+      case 'nudgego': hideNudge(); openReportForm(b.dataset.id); return;
+      case 'nudgeno': hideNudge(); return;
+      case 'nudgeoff': hideNudge(); setNudge(false); return;
+      case 'nudgeset': setNudge(!nudgeOn()); drawHub(); return;
       case 'reptag': repDraft[b.dataset.k] = repDraft[b.dataset.k] === b.dataset.v ? null : b.dataset.v; repDraft.err = ''; drawReportForm(); return;
       case 'repsend': sendReport(); return;
       case 'repphotodel': repDraft.photo = null; if (repDraft.photoUrl) URL.revokeObjectURL(repDraft.photoUrl); repDraft.photoUrl = null; drawReportForm(); return;
@@ -2104,6 +2223,7 @@
       setClosures(res[2]);
       useProfile(curId);
       route();
+      startNudge();
       if (navigator.permissions && navigator.permissions.query) {
         navigator.permissions.query({ name: 'geolocation' }).then(function (p) { if (p.state === 'granted') locate(rerender); }, function () {});
       }

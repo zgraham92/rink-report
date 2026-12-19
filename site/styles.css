@@ -170,7 +170,6 @@ input[type="search"], input[type="text"], input[type="email"], input[type="numbe
 .closures { background: var(--card); border: 1px solid var(--ln); border-left: 4px solid var(--wn); border-radius: 10px; padding: 10px 12px; margin: 12px 0; }
 .closures.isclosed { border-left-color: var(--bad); }
 .closures h3 { margin: 0 0 6px; font-size: 1rem; }
-.cld summary { cursor: pointer; padding: 2px 0; }
 .cls { list-style: none; margin: 6px 0 0; padding: 0; }
 .cl { padding: 7px 0; border-top: 1px solid var(--ln); font-size: .92rem; }
 .cl:first-child { border-top: 0; }
@@ -179,11 +178,6 @@ input[type="search"], input[type="text"], input[type="email"], input[type="numbe
 .clp { display: block; font-size: .8rem; margin-top: 2px; }
 .clsrc { margin: 6px 0 0; }
 .clnone { margin: 10px 0; }
-.clline {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; margin: 12px 0 4px; padding: 10px 12px;
-  border: 1px solid var(--ln); border-radius: 10px; background: var(--card); color: var(--tx); font-weight: 600; text-align: left; cursor: pointer;
-}
-.clline .ico { width: 18px; height: 18px; vertical-align: -3px; fill: none; stroke: var(--bad); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 
 /* Rink rows */
 .rrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 11px 12px; border-top: 1px solid var(--ln); }
@@ -498,3 +492,20 @@ dialog#sheet::backdrop { background: rgba(5, 12, 18, .45); }
 .leaflet-popup-content .pprev { border-top: 1px solid var(--ln); margin-top: 8px; padding-top: 2px; }
 .leaflet-popup-content .ppq { line-height: 1.35; }
 .leaflet-popup-content .linkbtn { font-size: inherit; padding: 2px 0; }
+
+/* Toronto 311 */
+.t311 textarea { min-height: 90px; }
+.t311 .chips { margin-bottom: 12px; }
+.t311 .btnrow { flex-wrap: wrap; }
+
+/* "Are you at the rink?" prompt, shown above the tab bar */
+.nudge {
+  position: fixed; left: 50%; transform: translateX(-50%); z-index: 1001; width: min(420px, calc(100% - 24px));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--tabh) + 26px);
+  background: var(--card); color: var(--tx); border: 1px solid var(--ln); border-left: 4px solid var(--hi); border-radius: 12px;
+  padding: 12px 14px; box-shadow: 0 8px 26px rgba(5, 12, 18, .25);
+}
+.nudge p { margin: 0 0 10px; }
+.nudge .btnrow { margin: 0; flex-wrap: wrap; align-items: center; }
+.toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
+.toggle input { width: 22px; height: 22px; accent-color: var(--ac); flex: none; }
