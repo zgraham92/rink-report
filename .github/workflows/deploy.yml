@@ -43,6 +43,11 @@ jobs:
         continue-on-error: true
         run: python3 scripts/build_closures.py
 
+      - name: Download skating events from the City's events calendar
+        # If this fails, the last copy in the repository is published.
+        continue-on-error: true
+        run: python3 scripts/build_city_events.py
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3

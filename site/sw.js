@@ -1,7 +1,7 @@
 // Network first, so schedules are always fresh online; the last copy is used offline.
-const CACHE = 'rink-report-v19';
+const CACHE = 'rink-report-v20';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'avatar.js', 'manifest.webmanifest',
-  'data/rinks.json', 'data/sessions.json', 'data/closures.json', 'icons/icon-192.png'];
+  'data/rinks.json', 'data/sessions.json', 'data/closures.json', 'data/city_events.json', 'icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -6,6 +6,7 @@ Run from the repository root:  python3 -m unittest scripts/test_build_data.py
 import csv
 import datetime as dt
 import io
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -140,6 +141,58 @@ class ClosuresTest(unittest.TestCase):
     def test_empty_feed(self):
         self.assertEqual(bc.parse({"assets": []}), [])
         self.assertEqual(bc.parse({"assets": None}), [])
+
+
+import build_city_events as ce  # noqa: E402
+
+
+def city_row(name, day, time="10:00", sid=None, cats=("Sports",), short="", desc="", link="", gps=None, dates=None, status="Approved"):
+    loc = {"location_name": "Some Park", "location_address": "1 Main St, Toronto, ON, M1M 1M1",
+           "location_gps": json.dumps([{"gps_lat": gps[0], "gps_lng": gps[1]}]) if gps else "",
+           "location_dates": json.dumps(dates or [])}
+    return {"submission_id": sid or name, "event_name": name, "calendar_date": f"{day}T{time}:00-05:00",
+            "event_category": list(cats), "short_description": short, "event_description": desc,
+            "event_locations": [loc], "event_website": link, "ticket_website": None,
+            "event_status": status, "free_event": "Yes"}
+
+
+CITY_RINKS = [{"id": "241", "name": "Trinity Bellwoods Park", "lat": 43.6476, "lng": -79.4196},
+              {"id": "1089", "name": "Nathan Phillips Square", "lat": 43.6525, "lng": -79.3835}]
+
+
+class CityEventsTest(unittest.TestCase):
+    today = __import__("datetime").date(2026, 12, 20)
+
+    def test_picks_skating_events_only(self):
+        rows = [city_row("Mayor's New Year's Skate Party", "2027-01-01", "13:00"),
+                city_row("Cavalcade of Lights", "2026-12-26", desc="Enjoy the tree and public skating at the square."),
+                city_row("Natural Ice Exhibition", "2027-01-05", cats=("Arts/Exhibits",), desc="Photos of frozen ice."),
+                city_row("Saturday Farmers Market", "2026-12-26", desc="Then enjoy our ice rink."),
+                city_row("Hockey Day in the Park", "2027-01-10")]
+        titles = [e["title"] for e in ce.parse(rows, CITY_RINKS, self.today)]
+        self.assertEqual(titles, ["Cavalcade of Lights", "Mayor's New Year's Skate Party", "Hockey Day in the Park"])
+
+    def test_groups_dates_and_drops_past_and_far_ones(self):
+        rows = [city_row("Skate by the Lake", d, sid="s1") for d in ("2026-12-19", "2026-12-22", "2026-12-21", "2027-03-30")]
+        rows.append(city_row("Skate by the Lake", "2026-12-21", sid="s1"))  # same date twice
+        (ev,) = ce.parse(rows, CITY_RINKS, self.today)
+        self.assertEqual([d[0] for d in ev["dates"]], ["2026-12-21T10:00:00-05:00", "2026-12-22T10:00:00-05:00"])
+
+    def test_rink_from_city_link_then_from_location(self):
+        rows = [city_row("Skate Lending Library at Trinity-Bellwoods", "2026-12-20", "12:00",
+                         link="https://www.toronto.ca/explore-enjoy/parks-recreation/places-spaces/parks-and-recreation-facilities/location/?id=241",
+                         dates=[{"startdate": "2026-12-20", "starttime": "12:00 PM", "enddate": "2026-12-20", "endtime": "06:00 PM"}]),
+                city_row("Skate Party", "2026-12-21", gps=(43.6527, -79.3838), link="http://example.com/x"),
+                city_row("Skate at the Lake", "2026-12-21", gps=(43.6392, -79.3831))]
+        lib, party, lake = ce.parse(rows, CITY_RINKS, self.today)
+        self.assertEqual((lib["rink_id"], lib["dates"][0][1]), ("241", "2026-12-20T18:00:00-05:00"))
+        self.assertEqual(lib["link"][:24], "https://www.toronto.ca/e")
+        self.assertEqual((party["rink_id"], party["link"]), ("1089", None))  # only https links
+        self.assertIsNone(lake["rink_id"])  # too far from any of our rinks
+        self.assertEqual(lake["place"], "Some Park \u00b7 1 Main St")
+
+    def test_unapproved_rows_are_skipped(self):
+        self.assertEqual(ce.parse([city_row("Skate Night", "2026-12-21", status="Pending")], CITY_RINKS, self.today), [])
 
 
 if __name__ == "__main__":

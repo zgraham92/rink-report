@@ -1491,6 +1491,33 @@
         drawEvents();
       }, function () { evAt = Date.now() - 240000; });
   }
+  // Skating events from the City's Festivals & Events Calendar. data/city_events.json is copied from the City
+  // every half hour by the publish workflow (scripts/build_city_events.py); each event lists its upcoming dates.
+  var cityEv = { list: [], page: 'https://www.toronto.ca/explore-enjoy/festivals-events/festivals-events-calendar/', at: 0 }, cityAll = false;
+  function loadCityEvents(force) {
+    if (!force && Date.now() - cityEv.at < 300000) return;
+    cityEv.at = Date.now();
+    fetch('data/city_events.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (j) {
+        // A copy more than three days old is no use.
+        var list = j && j.events && !(j.generated && Date.now() - new Date(j.generated).getTime() > 3 * 86400000) ? j.events : [];
+        if (j && j.page) cityEv.page = j.page;
+        if (JSON.stringify(list) === JSON.stringify(cityEv.list)) return;
+        cityEv.list = list;
+        drawEvents();
+      }, function () { cityEv.at = Date.now() - 240000; });
+  }
+  // Each City event as a card: its next date that hasn't ended, and how many more dates follow.
+  function upcomingCity() {
+    var n = Date.now(), out = [];
+    (cityEv.list || []).forEach(function (ev) {
+      var left = (ev.dates || []).filter(function (d) { return evEnd({ starts_at: d[0], ends_at: d[1] }) > n; });
+      if (!left.length) return;
+      out.push({ id: ev.id, city: true, title: ev.title, rink_id: ev.rink_id, place: ev.place, details: ev.details, link: ev.link, free: ev.free,
+        starts_at: left[0][0], ends_at: left[0][1], more: left.length - 1, last: left[left.length - 1][0] });
+    });
+    return out.sort(function (a, b) { return new Date(a.starts_at) - new Date(b.starts_at); });
+  }
   // "Sat, Dec 20 · 6:00 PM to 8:00 PM"
   function evWhen(ev) {
     var a = torTime(ev.starts_at), w = a.day + ', ' + a.mon + ' \u00b7 ' + a.time;
@@ -1502,18 +1529,27 @@
     var on = new Date(ev.starts_at).getTime() <= n && evEnd(ev) > n;
     return '<div class="evc"><div class="evd" aria-hidden="true"><small>' + esc(a.mon.split(' ')[0]) + '</small><b>' + esc(a.mon.split(' ')[1]) + '</b></div><div class="evb">' +
       '<b class="evt">' + esc(ev.title) + '</b>' +
+      (ev.city ? '<span class="evtags"><span class="badge city">From the City</span>' + (ev.free ? ' <span class="badge soon">Free</span>' : '') + '</span>' : '') +
       '<span class="evw">' + (on ? '<span class="badge on">On now</span> ' : '') + esc(evWhen(ev)) + '</span>' +
+      (ev.more ? '<span class="evw">+ ' + ev.more + (ev.more === 1 ? ' more date' : ' more dates') + ', until ' + esc(torTime(ev.last).mon) + '</span>' : '') +
       (r ? '<a class="evp" href="#rink-' + encodeURIComponent(r.id) + '">' + esc(r.name) + '</a>' : (ev.place ? '<span class="evw">' + esc(ev.place) + '</span>' : '')) +
       (ev.details ? '<p class="evx">' + esc(ev.details) + '</p>' : '') +
       ((ev.link || admin) ? '<div class="evact">' + (ev.link ? '<a href="' + esc(ev.link) + '" target="_blank" rel="noopener">More info</a>' : '') +
-        (admin ? '<button type="button" class="linkbtn" data-act="evedit" data-id="' + ev.id + '">Edit</button>' : '') + '</div>' : '') +
+        (admin && !ev.city ? '<button type="button" class="linkbtn" data-act="evedit" data-id="' + ev.id + '">Edit</button>' : '') + '</div>' : '') +
       '</div></div>';
   }
   function eventsHtml() {
-    var list = upcomingEvents(), admin = !!(me && me.admin && sb);
+    var list = upcomingEvents(), city = upcomingCity(), admin = !!(me && me.admin && sb), CITY_FIRST = 5;
     var h = list.length ? list.map(function (ev) { return evCard(ev, admin); }).join('')
-      : '<p class="empty-line">No events coming up. Rink parties, skating lessons and city skating events will show here.</p>';
-    return h + (admin ? '<div class="btnrow"><button type="button" class="btn" data-act="evedit" data-id="">+ Add an event</button></div>' : '');
+      : (city.length ? '' : '<p class="empty-line">No events coming up. Rink parties, skating lessons and city skating events will show here.</p>');
+    if (admin) h += '<div class="btnrow"><button type="button" class="btn" data-act="evedit" data-id="">+ Add an event</button></div>';
+    if (city.length) {
+      var shown = cityAll ? city : city.slice(0, CITY_FIRST);
+      h += '<h3 class="evsub">From the City of Toronto</h3>' + shown.map(function (ev) { return evCard(ev, false); }).join('') +
+        (city.length > shown.length ? '<div class="btnrow"><button type="button" class="btn" data-act="cityall">Show all ' + city.length + ' City events</button></div>' : '') +
+        '<p class="muted small clsrc">Skating events from the <a href="' + esc(cityEv.page) + '" target="_blank" rel="noopener">City\u2019s Festivals &amp; Events Calendar</a></p>';
+    }
+    return h;
   }
   function drawEvents() { var el = document.getElementById('cevents'); if (el) el.innerHTML = eventsHtml(); }
   function loadLeaders(force) {
@@ -1566,7 +1602,7 @@
         '<h2 class="xh">Latest reports</h2><div id="creps">' + latestHtml() + '</div>';
     }
     view.innerHTML = h + footer();
-    loadEvents();
+    loadEvents(); loadCityEvents();
     if (tester) { loadLeaders(); loadLive(); }
   }
   // Admins add, change and remove events from a sheet.
@@ -2319,6 +2355,7 @@
       case 'hview': HV = b.dataset.v; store.set('rr:homeview', HV); exLimit = 40; rerender(); window.scrollTo(0, 0); return;
       case 'lbper': lbPeriod = b.dataset.v; press('lbper', lbPeriod); drawLeaders(); loadLeaders(); return;
       case 'evedit': openEventForm(b.dataset.id); return;
+      case 'cityall': cityAll = true; drawEvents(); return;
       case 'evsave': saveEvent(); return;
       case 'evdel': deleteEvent(); return;
       case 'xkind':
