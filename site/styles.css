@@ -555,3 +555,11 @@ dialog#sheet::backdrop { background: rgba(5, 12, 18, .45); }
 #evform .flabel { margin-top: 12px; }
 #evform textarea { min-height: 80px; }
 .repc a.rn.sm { font: 700 1.1rem/1.15 var(--display); color: var(--tx); text-decoration: none; }
+/* "Support" in the profile panel opens like a drop-down. */
+.hmore > summary { list-style: none; }
+.hmore > summary::-webkit-details-marker { display: none; }
+.hmore > summary .chev { transition: transform .15s ease; }
+.hmore[open] > summary .chev { transform: rotate(90deg); }
+.hmore .mrow { padding-left: 24px; }
+.hmore > summary.mrow { padding-left: 14px; }
+@media (prefers-reduced-motion: reduce) { .hmore > summary .chev { transition: none; } }

@@ -1372,15 +1372,20 @@
     if (!bits.length) return '';
     return '<p class="prefline">Showing ' + esc(bits.join(', ')) + (where || '') + '. <button type="button" class="linkbtn" data-act="hub" data-v="prefs">Change</button></p>';
   }
+  // The data notice and licence line live at the bottom of the profile panel (the owner asked to take them off the screens).
+  // A screen only shows a warning when the schedules are out of date.
   function footer() {
-    var when = generated ? new Date(generated) : null, h = '<div class="foot">';
+    var when = generated ? new Date(generated) : null;
     if (when && (Date.now() - when.getTime()) > 3 * 86400000) {
-      h += '<p class="warn">Schedules were last updated ' + when.toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) + '. Some times may have changed.</p>';
+      return '<div class="foot"><p class="warn">Schedules were last updated ' + when.toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) + '. Some times may have changed.</p></div>';
     }
-    h += '<p>Schedules from City of Toronto Open Data' + (when ? ', updated ' + when.toLocaleString('en-CA', { timeZone: 'America/Toronto', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '') +
+    return '';
+  }
+  function credits() {
+    var when = generated ? new Date(generated) : null;
+    return '<div class="foot"><p>Schedules from City of Toronto Open Data' + (when ? ', updated ' + when.toLocaleString('en-CA', { timeZone: 'America/Toronto', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(/\.$/, '') : '') +
       '. Times can change at short notice, so check the City\u2019s page for a rink before you go.</p>' +
       '<p>Contains information licensed under the <a href="' + LICENCE_URL + '" target="_blank" rel="noopener">Open Government Licence \u2013 Toronto</a>. Not affiliated with the City of Toronto.</p></div>';
-    return h;
   }
 
   // ---------- City closures and notices ----------
@@ -1453,8 +1458,12 @@
   }
   function helloName() {
     if (user && me && me.username && !isGuest()) return me.username;
-    var n = profile().name;
-    return n && n !== 'Me' ? n : '';
+    return '';
+  }
+  // There is no name to type in (the owner removed it): a person's name is their username once they sign in.
+  function shownName() {
+    if (user && me && me.username) return me.username;
+    return 'You';
   }
   // Home shows "My rinks" (saved rinks) or "All rinks" (every drop-in session in the city, with search and filters).
   var HV = store.get('rr:homeview', null);
@@ -1771,33 +1780,35 @@
     return '<button type="button" class="mrow" data-act="' + act + '"' + (v ? ' data-v="' + v + '"' : '') + '><span class="mi">' + ico + '</span>' +
       '<span class="mt"><b>' + title + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="chev" aria-hidden="true">\u203a</span></button>';
   }
+  var moreOpen = false;
+  document.addEventListener('toggle', function (e) { if (e.target.id === 'hubmore') moreOpen = e.target.open; }, true);
   function hubMain() {
     var p = profile(), signed = !!(user && me && !isGuest()), guest = isGuest();
     var h = '<div class="hubtop">' +
-      (signed ? '<span class="hubav">' + Avatar.svg(me.avatar, { label: 'Your avatar' }) + '</span>' : '<span class="hubav init" aria-hidden="true">' + initial(p.name) + '</span>') +
-      '<div class="hubname"><h2 id="sheet-title">' + esc(signed && me.username ? me.username : p.name) + '</h2>' +
+      (signed ? '<span class="hubav">' + Avatar.svg(me.avatar, { label: 'Your avatar' }) + '</span>' : '<span class="hubav init" aria-hidden="true">' + initial(shownName()) + '</span>') +
+      '<div class="hubname"><h2 id="sheet-title">' + esc(shownName()) + '</h2>' +
       '<p class="muted small">' + (signed ? ibs(me.icebucks) + ' icebucks' : guest ? 'Guest' + (me && me.username ? ' \u00b7 shows as ' + esc(me.username) : '') : (user ? 'Signed in' : 'Saved on this phone')) + '</p></div>' +
       '<button type="button" class="xbtn" data-act="closesheet" aria-label="Close">\u00d7</button></div>' +
       warn(hubMsg) + (hubNote ? '<p class="note" role="status">' + esc(hubNote) + '</p>' : '');
-    h += '<p class="hubh">Who\u2019s skating</p><div class="chips">' + profiles.map(function (x) {
-      return '<button type="button" class="chip pchip" data-act="profile" data-id="' + esc(x.id) + '" aria-pressed="' + (x.id === p.id) + '">' +
-        '<span class="av" aria-hidden="true">' + initial(x.name) + '</span>' + esc(x.name) + '</button>';
-    }).join('') + '<button type="button" class="chip padd" data-act="hub" data-v="new">+ Add someone</button></div>';
+    // One profile per phone (the owner removed the Who\u2019s skating list and + Add someone). Phones that already had
+    // several keep them stored, on the one that was in use.
     var kinds = F.kinds.map(function (k) { return KSHORT[k]; });
     h += '<div class="menu">' +
       mrow('hub', 'rinks', HEART, 'My rinks', favs.length ? favs.length + ' saved' : 'None saved yet') +
-      mrow('hub', 'prefs', ICON.person, 'My skater', (signed ? 'Your look, ' : '') + esc(p.name) + ' \u00b7 ' + (kinds.length ? kinds.join(', ') : 'All activities')) +
+      mrow('hub', 'prefs', ICON.person, 'My skater', (signed ? 'Your look \u00b7 ' : '') + (kinds.length ? kinds.join(', ') : 'All activities')) +
       (signinOn && SB_URL ? mrow('nudgeset', '', ICON.check, 'Report reminders: ' + (nudgeOn() ? 'On' : 'Off'),
         nudgeOn() ? 'Asks for a report after 5 minutes at a rink, with the app open' : 'Tap to have the app ask when you\u2019re at a rink') : '') +
       (signinOn && !user ? mrow('account', '', ICON.person, 'Sign in', 'Earn icebucks, build an avatar and send rink reports, or continue as a guest') : '') +
       (signinOn && guest ? mrow('account', '', ICON.person, 'Sign in or create an account', 'You\u2019re a guest. Sign in to earn icebucks and build an avatar') : '') +
       (me && me.admin ? mrow('review', '', ICON.check, 'Review reports and reviews', 'Photos, flagged reports and flagged reviews') + mrow('hub', 'inbox', ICON.inbox, 'Feedback inbox', 'Messages sent from the app') : '') +
-      '</div><div class="menu">' +
+      (owner ? mrow('owner', '', ICON.edit, 'Change app', 'Ask Claude to change Rink Report') : '') +
+      // Share, feedback and problem reports sit under one "Support" row that opens like a drop-down (the owner asked for this).
+      '</div><details class="menu hmore" id="hubmore"' + (moreOpen ? ' open' : '') + '><summary class="mrow"><span class="mi">' + ICON.chat + '</span>' +
+      '<span class="mt"><b>Support</b><small>Share the app, send feedback, report a problem</small></span><span class="chev" aria-hidden="true">\u203a</span></summary>' +
       mrow('shareapp', '', ICON.share, 'Share the app', 'Send Rink Report to a friend') +
       mrow('hub', 'idea', ICON.chat, 'Send feedback', 'Ideas, likes and wishes') +
       mrow('hub', 'problem', ICON.warn, 'Report a problem', 'Something wrong or not working') +
-      (owner ? mrow('owner', '', ICON.edit, 'Change app', 'Ask Claude to change Rink Report') : '') +
-      '</div><p class="muted small hubfoot">Your profiles and saved rinks are kept on this phone' + (signed ? ' and in your account' : '') + '.</p>';
+      '</details><p class="muted small hubfoot">Your profiles and saved rinks are kept on this phone' + (signed ? ' and in your account' : '') + '.</p>' + credits();
     return h;
   }
   function pickRow(r) {
@@ -1816,7 +1827,7 @@
   function hubRinks() {
     var p = profile(), mine = favs.filter(function (id) { return rinks[id]; }).map(function (id) { return rinks[id]; });
     return HUBBACK + '<h2 id="sheet-title">My rinks</h2>' +
-      '<p class="muted small" style="margin:2px 0 12px">' + (profiles.length > 1 ? esc(p.name) + '\u2019s saved rinks. ' : '') + 'Sessions at these rinks show up on Home. Tap the heart to add or remove a rink.</p>' +
+      '<p class="muted small" style="margin:2px 0 12px">' + 'Sessions at these rinks show up on Home. Tap the heart to add or remove a rink.</p>' +
       (mine.length ? '<div class="list">' + mine.map(pickRow).join('') + '</div>' : '<p class="empty-line">No rinks saved yet. Add some below.</p>') +
       '<p class="hubh">Add rinks</p><div class="hubsearch"><input type="search" id="hubq" placeholder="Search by name or area" aria-label="Search rinks" value="' + esc(hubQ) + '" autocomplete="off">' +
       (loc ? '' : '<button type="button" class="btn small" data-act="hublocate">Near me</button>') + '</div>' +
@@ -1833,25 +1844,22 @@
       '<div class="btnrow"><button type="button" class="btn pri" data-act="pview" data-v="avatar">Change my look</button>' +
       '<button type="button" class="btn" data-act="pview" data-v="name">Edit username</button>' +
       '<button type="button" class="btn" data-act="account">Icebucks and sign-out</button></div>' +
-      (profiles.length > 1 ? '<p class="muted small" style="margin:14px 0 0">The name below is for this phone\u2019s Who\u2019s skating list.</p>' : '') + '<div style="height:14px"></div>';
+      '<div style="height:14px"></div>';
   }
   function hubPrefs(isNew) {
     var p = isNew ? { name: '', age: null, kinds: [] } : profile();
     return HUBBACK + '<h2 id="sheet-title">' + (isNew ? 'Add someone' : 'My skater') + '</h2>' +
       (isNew ? '<p class="muted small" style="margin:2px 0 12px">Each person gets their own saved rinks and activities, so a family can share one phone. Kept on this phone only.</p>' : skaterCard()) +
       '<form id="pform" data-new="' + (isNew ? 1 : 0) + '">' +
-      '<label class="flabel" for="pname">Name</label>' +
-      '<input type="text" id="pname" maxlength="24" autocomplete="off" required value="' + esc(p.name) + '" placeholder="For example: Sam">' +
-      '<span class="flabel" style="margin-top:14px">Activities to show</span><div class="chips" role="group" aria-label="Activities">' +
+      '<span class="flabel">Activities to show</span><div class="chips" role="group" aria-label="Activities">' +
       Object.keys(KIND).map(function (k) {
         return '<button type="button" class="chip" data-act="pkind" data-v="' + k + '" aria-pressed="' + ((p.kinds || []).indexOf(k) !== -1) + '">' + KIND[k] + '</button>';
       }).join('') + '</div><p class="muted small" style="margin:4px 0 0">Pick none to see everything.</p>' +
       '<div class="btnrow"><button type="submit" class="btn pri">' + (isNew ? 'Add' : 'Save') + '</button><button type="button" class="btn" data-act="hub" data-v="main">Cancel</button></div></form>' +
-      (!isNew && profiles.length > 1 ? '<p style="margin-top:18px"><button type="button" class="btn small" data-act="pdel">Remove ' + esc(p.name) + ' from this phone</button></p>' : '');
+      '';
   }
   function saveProfileForm(form) {
-    var name = document.getElementById('pname').value.trim().slice(0, 24);
-    if (!name) { document.getElementById('pname').focus(); return; }
+    var name = form.dataset.new === '1' ? 'Me' : profile().name;
     var age = null;
     var kinds = Array.prototype.map.call(form.querySelectorAll('[data-act="pkind"][aria-pressed="true"]'), function (b) { return b.dataset.v; });
     if (form.dataset.new === '1') {
