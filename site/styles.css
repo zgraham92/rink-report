@@ -541,6 +541,9 @@ dialog#sheet::backdrop { background: rgba(5, 12, 18, .45); }
 .evx { margin: 4px 0 0; overflow-wrap: anywhere; }
 .evact { display: flex; gap: 14px; align-items: center; margin-top: 4px; font-weight: 600; font-size: .9rem; }
 .evact .linkbtn { padding: 0; }
+.evtags { margin: 3px 0 1px; }
+.badge.city { background: var(--tile); color: var(--tilex); }
+.evsub { font-size: 1.05rem; margin: 16px 0 2px; }
 .evtimes { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
 .evtimes > div { min-width: 0; }
 .evtimes > div:first-child { grid-column: 1 / -1; }
