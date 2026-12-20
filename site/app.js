@@ -1599,7 +1599,6 @@
     var list = upcomingEvents(), city = upcomingCity(), admin = !!(me && me.admin && sb), CITY_FIRST = 5;
     var h = list.length ? list.map(function (ev) { return evCard(ev, admin); }).join('')
       : (city.length ? '' : '<p class="empty-line">No events coming up. Rink parties, skating lessons and city skating events will show here.</p>');
-    if (admin) h += '<div class="btnrow"><button type="button" class="btn" data-act="evedit" data-id="">+ Add an event</button></div>';
     if (city.length) {
       var shown = cityAll ? city : city.slice(0, CITY_FIRST);
       h += '<h3 class="evsub">From the City of Toronto</h3>' + shown.map(function (ev) { return evCard(ev, false); }).join('') +
