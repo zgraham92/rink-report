@@ -1799,9 +1799,8 @@
       (signinOn && SB_URL ? mrow('nudgeset', '', ICON.check, 'Report reminders: ' + (nudgeOn() ? 'On' : 'Off'),
         nudgeOn() ? 'Asks for a report after 5 minutes at a rink, with the app open' : 'Tap to have the app ask when you\u2019re at a rink') : '') +
       (signinOn && !user ? mrow('account', '', ICON.person, 'Sign in', 'Earn icebucks, build an avatar and send rink reports, or continue as a guest') : '') +
-      (signinOn && guest ? mrow('account', '', ICON.person, 'Sign in or create an account', 'You\u2019re a guest. Sign in to earn icebucks and build an avatar') : '') +
+      (signinOn && guest ? mrow('account', '', ICON.person, 'Sign in or create an account', 'Sign in to earn icebucks, build an avatar and more') : '') +
       (me && me.admin ? mrow('review', '', ICON.check, 'Review reports and reviews', 'Photos, flagged reports and flagged reviews') + mrow('hub', 'inbox', ICON.inbox, 'Feedback inbox', 'Messages sent from the app') : '') +
-      (owner ? mrow('owner', '', ICON.edit, 'Change app', 'Ask Claude to change Rink Report') : '') +
       // Share, feedback and problem reports sit under one "Support" row that opens like a drop-down (the owner asked for this).
       '</div><details class="menu hmore" id="hubmore"' + (moreOpen ? ' open' : '') + '><summary class="mrow"><span class="mi">' + ICON.chat + '</span>' +
       '<span class="mt"><b>Support</b><small>Share the app, send feedback, report a problem</small></span><span class="chev" aria-hidden="true">\u203a</span></summary>' +
@@ -1837,7 +1836,7 @@
   // "My skater": the avatar, username and icebucks (when signed in) sit on top of the name and activities form.
   function skaterCard() {
     if (!(user && me)) return '';
-    if (isGuest()) return '<p class="muted small" style="margin:0 0 14px">You\u2019re using the app as a guest. <button type="button" class="linkbtn" data-act="account">Sign in</button> to get a username, an avatar and icebucks.</p>';
+    if (isGuest()) return '<p class="muted small" style="margin:0 0 14px">You\u2019re using the app as a guest. <button type="button" class="linkbtn" data-act="account">Sign in</button> to earn icebucks, build an avatar and more.</p>';
     if (!me.username) return '<div class="btnrow" style="margin-bottom:8px"><button type="button" class="btn pri" data-act="account">Pick a username and build your avatar</button></div>';
     return '<div class="phead"><div class="pav">' + Avatar.svg(me.avatar, { label: 'Your avatar' }) + '</div><div>' +
       '<div class="uname">' + esc(me.username) + '</div><div class="bal">' + ibs(me.icebucks) + ' icebucks</div></div></div>' +
