@@ -26,10 +26,20 @@ The owner, Zack, is not a developer and usually sends change requests from "Chan
 - Guests (`supabase/07_guests.sql`): "Continue as a guest" on the sign-in screen uses Supabase anonymous sign-in ("Allow anonymous sign-ins" must be on in the dashboard). A guest gets a name like Guest48213 (`start_guest()`, `players.guest`), can send reports and write reviews, and never earns icebucks or gets an avatar; database triggers enforce this, and real usernames can't start with "Guest". Guests' profiles stay on the phone. "Sign in or create an account" signs the guest out first; their guest posts stay under the guest name.
 - Report photos stay hidden until an admin (a row in `admins`) approves them in the app's review screen. Profile photos are private to their owner. Don't use NHL (or other league) team names, logos or crests in avatar items.
 
+## iPhone and Android apps
+
+- The owner wants Rink Report in the App Store and Google Play. The apps are Capacitor 8 shells (`capacitor.config.json`, `android/`, `ios/`, app id `ca.rinkreport.app`) around the same `site/` code: `npx cap sync` copies `site/` into them. `package.json` is only for these tools; the website still has no build step.
+- In the apps (`NATIVE` in `app.js`), schedules, closures and City events are fetched from the live site (`LIVE`), falling back to the copy inside the app when offline; there is no service worker; sign-in is always shown; Google sign-in is hidden (Google blocks it inside apps, and offering it on iPhone would also require Sign in with Apple); email sign-in uses a 6-digit code typed into the app (`verifyOtp`), so the Supabase email templates must include `{{ .Token }}`. Share links and sign-in links point at the live site (`home()`).
+- Both stores need in-app account deletion: "Delete my account" in the account screen (guests too) removes the person's photos through Storage, then calls `delete_my_account()` (`supabase/08_delete_account.sql`), which deletes the `auth.users` row; everything else cascades. The privacy policy is `site/privacy.html` (linked at the bottom of the profile panel; `#delete` is the deletion web link Google Play asks for). Keep it in step when what the app stores changes.
+- App icons and splash screens are drawn by `scripts/native_icons.py` into `assets/`, then `npx @capacitor/assets generate --android --ios` (with the navy `#14213d` background options) copies them into both projects. Keep them matching `site/icons`.
+- `.github/workflows/apps.yml` builds both apps on pull requests: an Android test app (.apk, under the run's Artifacts) and an unsigned iPhone simulator build. Signed store builds aren't set up yet (they need the owner's developer accounts).
+- The apps are iPhone-only (no iPad) and portrait-only. Location permission text is in `ios/App/App/Info.plist`; Android permissions are in `android/app/src/main/AndroidManifest.xml`.
+
 ## Before you finish a change
 
 - `python3 -m unittest scripts/test_build_data.py` if you touched the data script.
 - `node --check site/app.js` if you touched the app script.
+- `npx cap sync` if you changed `site/` and are building the apps locally (the cloud build does this itself).
 - Check the page at phone width (about 390px) in light and dark mode if you changed what it looks like.
 
 ## Publishing
