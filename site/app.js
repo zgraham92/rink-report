@@ -1784,10 +1784,8 @@
       '<p class="muted small">' + (signed ? ibs(me.icebucks) + ' icebucks' : guest ? 'Guest' + (me && me.username ? ' \u00b7 shows as ' + esc(me.username) : '') : (user ? 'Signed in' : 'Saved on this phone')) + '</p></div>' +
       '<button type="button" class="xbtn" data-act="closesheet" aria-label="Close">\u00d7</button></div>' +
       warn(hubMsg) + (hubNote ? '<p class="note" role="status">' + esc(hubNote) + '</p>' : '');
-    h += '<p class="hubh">Who\u2019s skating</p><div class="chips">' + profiles.map(function (x) {
-      return '<button type="button" class="chip pchip" data-act="profile" data-id="' + esc(x.id) + '" aria-pressed="' + (x.id === p.id) + '">' +
-        '<span class="av" aria-hidden="true">' + initial(x.name) + '</span>' + esc(x.name) + '</button>';
-    }).join('') + '<button type="button" class="chip padd" data-act="hub" data-v="new">+ Add someone</button></div>';
+    // One profile per phone (the owner removed the Who\u2019s skating list and + Add someone). Phones that already had
+    // several keep them stored, on the one that was in use.
     var kinds = F.kinds.map(function (k) { return KSHORT[k]; });
     h += '<div class="menu">' +
       mrow('hub', 'rinks', HEART, 'My rinks', favs.length ? favs.length + ' saved' : 'None saved yet') +
@@ -1838,7 +1836,7 @@
       '<div class="btnrow"><button type="button" class="btn pri" data-act="pview" data-v="avatar">Change my look</button>' +
       '<button type="button" class="btn" data-act="pview" data-v="name">Edit username</button>' +
       '<button type="button" class="btn" data-act="account">Icebucks and sign-out</button></div>' +
-      (profiles.length > 1 ? '<p class="muted small" style="margin:14px 0 0">The name below is for this phone\u2019s Who\u2019s skating list.</p>' : '') + '<div style="height:14px"></div>';
+      '<div style="height:14px"></div>';
   }
   function hubPrefs(isNew) {
     var p = isNew ? { name: '', age: null, kinds: [] } : profile();
