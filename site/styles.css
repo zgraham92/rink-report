@@ -497,6 +497,10 @@ dialog#sheet::backdrop { background: rgba(5, 12, 18, .45); }
 .rev + .rev { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ln); }
 .revby { display: flex; justify-content: space-between; gap: 8px; font-size: .82rem; color: var(--mu); margin-bottom: 3px; }
 .revby b { color: var(--tx); font-weight: 600; }
+.revby .who { min-width: 0; }
+.ubal { font-size: .78rem; color: var(--tx); margin-left: 2px; }
+.ubal .ibs { font-weight: 600; }
+.gtag { display: inline-block; font-size: .7rem; font-weight: 700; line-height: 1.5; padding: 0 6px; border-radius: 6px; background: var(--tint); color: var(--mu); vertical-align: 1px; }
 .rev .rts { margin-top: 6px; }
 .starpick { display: flex; gap: 2px; }
 .starpick button { border: 0; background: none; padding: 0 4px; font-size: 2.3rem; line-height: 1.1; cursor: pointer; color: color-mix(in srgb, var(--mu) 35%, transparent); }
@@ -550,20 +554,4 @@ dialog#sheet::backdrop { background: rgba(5, 12, 18, .45); }
 .evtimes input { min-width: 0; }
 #evform .flabel { margin-top: 12px; }
 #evform textarea { min-height: 80px; }
-.lbhead { justify-content: space-between; align-items: center; }
-.lbhead h2 { margin: 0; font-size: 1.3rem; }
-.lbhead .seg button { padding: 6px 10px; }
-.lb { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--ln); border-radius: 16px; overflow: hidden; }
-.lbr { display: grid; grid-template-columns: 28px 32px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 14px; }
-.lbr + .lbr, .lbgap + .lbr { border-top: 1px solid var(--ln); }
-.lbr.you { background: var(--tint); }
-.lbn { font: 700 1.3rem/1 var(--display); text-align: center; color: var(--mu); font-variant-numeric: tabular-nums; }
-.lbr:nth-child(1) .lbn { color: var(--hi); }
-.lbu { display: flex; flex-direction: column; min-width: 0; }
-.lbu b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lbu b small { font-weight: 400; color: var(--mu); }
-.lbu > small { color: var(--mu); font-size: .8rem; }
-.lbi { font-weight: 700; white-space: nowrap; }
-.lbgap { text-align: center; color: var(--mu); border-top: 1px solid var(--ln); line-height: 1.4; }
-.lbnote { margin: 8px 0 0; }
 .repc a.rn.sm { font: 700 1.1rem/1.15 var(--display); color: var(--tx); text-decoration: none; }
