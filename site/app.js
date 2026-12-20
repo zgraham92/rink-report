@@ -385,7 +385,7 @@
   // ---------- Player profile: username, avatar, icebucks and a private photo ----------
   var me = null, rewardsCfg = null, acctView = 'main', draft = null, draftTab = 'face', myPhotoUrl = null, profMsg = '';
   var IB = '<svg class="ib" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="#bfe6ff" stroke="#3a8fd0" stroke-width="1.3"/><path d="M4.6 5.4 L7.6 4.3" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>';
-  function ibs(n) { return '<span class="ibs">' + IB + n + '</span>'; }
+  function ibs(n) { return '<span class="ibs">' + IB + (typeof n === 'number' ? n.toLocaleString('en-CA') : n) + '</span>'; }
   // A writer's name on a report or review, with their icebucks beside it (guests get a "Guest" tag instead).
   function whoName(p, you) {
     var h = '<b>' + esc(p.username || 'Skater') + (you ? ' (you)' : '') + '</b>';
