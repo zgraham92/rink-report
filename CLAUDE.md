@@ -38,4 +38,4 @@ The site only updates from `main`. The owner wants approved changes to go live, 
 
 ## Data licence
 
-Schedules: City of Toronto Open Data, Open Government Licence – Toronto. Keep the attribution in the app footer.
+Schedules: City of Toronto Open Data, Open Government Licence – Toronto. Keep the attribution at the bottom of the profile panel (the owner asked to take it off the screens; a screen only shows a warning when schedules are out of date).

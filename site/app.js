@@ -1372,15 +1372,20 @@
     if (!bits.length) return '';
     return '<p class="prefline">Showing ' + esc(bits.join(', ')) + (where || '') + '. <button type="button" class="linkbtn" data-act="hub" data-v="prefs">Change</button></p>';
   }
+  // The data notice and licence line live at the bottom of the profile panel (the owner asked to take them off the screens).
+  // A screen only shows a warning when the schedules are out of date.
   function footer() {
-    var when = generated ? new Date(generated) : null, h = '<div class="foot">';
+    var when = generated ? new Date(generated) : null;
     if (when && (Date.now() - when.getTime()) > 3 * 86400000) {
-      h += '<p class="warn">Schedules were last updated ' + when.toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) + '. Some times may have changed.</p>';
+      return '<div class="foot"><p class="warn">Schedules were last updated ' + when.toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) + '. Some times may have changed.</p></div>';
     }
-    h += '<p>Schedules from City of Toronto Open Data' + (when ? ', updated ' + when.toLocaleString('en-CA', { timeZone: 'America/Toronto', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '') +
+    return '';
+  }
+  function credits() {
+    var when = generated ? new Date(generated) : null;
+    return '<div class="foot"><p>Schedules from City of Toronto Open Data' + (when ? ', updated ' + when.toLocaleString('en-CA', { timeZone: 'America/Toronto', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '') +
       '. Times can change at short notice, so check the City\u2019s page for a rink before you go.</p>' +
       '<p>Contains information licensed under the <a href="' + LICENCE_URL + '" target="_blank" rel="noopener">Open Government Licence \u2013 Toronto</a>. Not affiliated with the City of Toronto.</p></div>';
-    return h;
   }
 
   // ---------- City closures and notices ----------
@@ -1797,7 +1802,7 @@
       mrow('hub', 'idea', ICON.chat, 'Send feedback', 'Ideas, likes and wishes') +
       mrow('hub', 'problem', ICON.warn, 'Report a problem', 'Something wrong or not working') +
       (owner ? mrow('owner', '', ICON.edit, 'Change app', 'Ask Claude to change Rink Report') : '') +
-      '</div><p class="muted small hubfoot">Your profiles and saved rinks are kept on this phone' + (signed ? ' and in your account' : '') + '.</p>';
+      '</div><p class="muted small hubfoot">Your profiles and saved rinks are kept on this phone' + (signed ? ' and in your account' : '') + '.</p>' + credits();
     return h;
   }
   function pickRow(r) {
