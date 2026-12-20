@@ -1,0 +1,11 @@
+{
+  "appId": "ca.rinkreport.app",
+  "appName": "Rink Report",
+  "webDir": "site",
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native",
+      "viewportFit": "cover"
+    }
+  }
+}

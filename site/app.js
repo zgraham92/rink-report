@@ -18,6 +18,16 @@
     edit: icon('<path d="M4.5 19.5h4l10-10-4-4-10 10z"/><path d="M13 7l4 4"/>')
   };
   var REPO = 'zgraham92/rink-report';
+  // The iPhone and Android apps (see capacitor.config.json) run this same code from a copy inside the app.
+  // There, schedules, closures and City events come from the live site, so they stay fresh without an app update;
+  // the copy inside the app is used when the phone is offline.
+  var NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  var LIVE = 'https://zgraham92.github.io/rink-report/';
+  function getJSON(path) {
+    function get(u) { return fetch(u, { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); }
+    return NATIVE ? get(LIVE + path).catch(function () { return get(path); }) : get(path);
+  }
+  if (NATIVE) document.documentElement.classList.add('native');
   var STATUS_URL = 'https://www.toronto.ca/explore-enjoy/parks-recreation/places-spaces/parks-recreation-service-alerts/outdoor-rink-closures-service-alerts/';
   var LICENCE_URL = 'https://open.toronto.ca/open-data-licence/';
 
@@ -138,7 +148,8 @@
   var SB_URL = 'https://heisohguzzrvsyzlciix.supabase.co';
   var SB_KEY = 'sb_publishable_E8c4DbE1-nabue0Ot0quwg_llkgkXYk';
   var SB_LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js';
-  var signinOn = store.get('rr:signin', false);
+  // In the phone apps, sign-in is always on; on the website it's still being tested (devices that opened #signin).
+  var signinOn = NATIVE || store.get('rr:signin', false);
   var pBtn = document.querySelector('.pbtn');
   var sb = null, user = null, linked = store.get('rr:linked', null), pushTimer = null, acctMsg = '', acctSent = '';
   (function () {
@@ -231,7 +242,8 @@
       }, function () { acctMsg = 'Couldn\u2019t save to your account. Your changes are kept on this phone.'; refreshAcct(); });
     }, now ? 0 : 700);
   }
-  function home() { return location.origin + location.pathname; }
+  // The web address of the app, for sign-in links and sharing (inside the phone apps, the live site).
+  function home() { return NATIVE ? LIVE : location.origin + location.pathname; }
   function acctOpen() { return sheet.open && document.getElementById('acct'); }
   function refreshAcct() { if (acctOpen()) renderAcct(); }
   function openAccount() {
@@ -250,28 +262,38 @@
       h += '<p class="muted">Sign-in isn\u2019t connected yet. It works once the Supabase project\u2019s address and key are added to the app.</p>';
     } else if (!sb) {
       h += msg + '<p class="muted">Loading\u2026</p>';
+    } else if (user && acctView === 'delete') {
+      h += renderDelete(msg);
     } else if (isGuest()) {
       h += guestView(msg);
     } else if (user) {
       h += renderProfile(msg);
       if (acctView === 'avatar' || acctView === 'photo') { el.innerHTML = h; bindFile('pphoto', uploadMyPhoto); return; }
+    } else if (acctSent && NATIVE) {
+      // In the phone apps, people type the code from the email (a link in the email would open the website instead).
+      h += msg + '<p>We emailed a sign-in code to <b>' + esc(acctSent) + '</b>. Type it here.</p>' +
+        '<form id="cform"><label class="flabel" for="acode">Code from the email</label>' +
+        '<input type="text" id="acode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required placeholder="123456">' +
+        '<div class="btnrow"><button type="submit" class="btn pri">Sign in</button><button type="button" class="btn" data-act="acctretry">Use a different email</button></div></form>' +
+        '<p class="muted small">No email after a few minutes? Check your junk folder, or try again.</p>';
     } else if (acctSent) {
       h += msg + '<p>We sent a sign-in link to <b>' + esc(acctSent) + '</b>. Open it on the device you want to sign in on.</p>' +
         '<p class="muted small">No email after a few minutes? Check your junk folder, or try again.</p>' +
         '<div class="btnrow"><button type="button" class="btn" data-act="acctretry">Use a different email</button><button type="button" class="btn" data-act="closesheet">Close</button></div>';
     } else {
       h += '<p class="muted small" style="margin:0 0 12px">Sign in to keep your profiles and saved rinks in an account, so they follow you to your other devices.</p>' + msg +
-        '<button type="button" class="btn gbtn" data-act="google">' + GLOGO + 'Continue with Google</button>' +
-        '<p class="or"><span>or</span></p>' +
+        // Google doesn't allow its sign-in inside phone apps' built-in browsers, so the apps use email only.
+        (NATIVE ? '' : '<button type="button" class="btn gbtn" data-act="google">' + GLOGO + 'Continue with Google</button>' +
+        '<p class="or"><span>or</span></p>') +
         '<form id="aform"><label class="flabel" for="aemail">Email</label>' +
         '<input type="email" id="aemail" autocomplete="email" required placeholder="you@example.com">' +
-        '<div class="btnrow"><button type="submit" class="btn pri">Email me a sign-in link</button><button type="button" class="btn" data-act="closesheet">Cancel</button></div></form>' +
+        '<div class="btnrow"><button type="submit" class="btn pri">' + (NATIVE ? 'Email me a sign-in code' : 'Email me a sign-in link') + '</button><button type="button" class="btn" data-act="closesheet">Cancel</button></div></form>' +
         '<p class="or"><span>or</span></p>' +
         '<button type="button" class="btn wide" data-act="guest">Continue as a guest</button>' +
         '<p class="muted small" style="margin:6px 0 0">No account needed: guests can send rink reports and write reviews. They show as a name like Guest48213, and don\u2019t earn icebucks or get an avatar.</p>' +
         '<p class="muted small" style="margin-top:14px">Signing in lets you send rink reports, earn icebucks and build your avatar. Your account stores your email and your profiles (names, activities and saved rinks). Without signing in, everything stays on this device.</p>';
     }
-    h += '<p class="small" style="margin-top:14px"><span class="muted">Sign-in is being tested, so only you can see it.</span> <button type="button" class="linkbtn" data-act="signinoff">Hide it on this device</button></p>';
+    if (!NATIVE) h += '<p class="small" style="margin-top:14px"><span class="muted">Sign-in is being tested, so only you can see it.</span> <button type="button" class="linkbtn" data-act="signinoff">Hide it on this device</button></p>';
     el.innerHTML = h;
   }
   var GLOGO = '<svg viewBox="0 0 48 48" aria-hidden="true" width="18" height="18"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
@@ -287,7 +309,7 @@
     var btn = document.querySelector('#aform button[type=submit]');
     btn.disabled = true; btn.textContent = 'Sending\u2026';
     sb.auth.signInWithOtp({ email: email, options: { emailRedirectTo: home() } }).then(function (res) {
-      if (res.error) { acctMsg = 'Couldn\u2019t send the link: ' + res.error.message; acctSent = ''; }
+      if (res.error) { acctMsg = 'Couldn\u2019t send the ' + (NATIVE ? 'code' : 'link') + ': ' + res.error.message; acctSent = ''; }
       else { acctMsg = ''; acctSent = email; }
       renderAcct();
     });
@@ -310,8 +332,50 @@
     var h = '<h2 id="sheet-title" style="margin:0 0 10px">You\u2019re a guest</h2>' + msg + warn(profMsg);
     if (!me || !me.username) return h + '<p class="muted">Loading\u2026</p>';
     return h + '<p>Your rink reports and reviews show as <b>' + esc(me.username) + '</b> ' + '<span class="gtag">Guest</span>. Guests don\u2019t earn icebucks or get an avatar.</p>' +
-      '<p class="muted small">Want your own username, an avatar and icebucks? Sign in with Google or your email. Anything you sent as a guest stays up under your guest name, but you won\u2019t be able to change it after you sign in.</p>' +
-      '<div class="btnrow"><button type="button" class="btn pri" data-act="guestout">Sign in or create an account</button><button type="button" class="btn" data-act="closesheet">Close</button></div>';
+      '<p class="muted small">Want your own username, an avatar and icebucks? Sign in with ' + (NATIVE ? 'your email' : 'Google or your email') + '. Anything you sent as a guest stays up under your guest name, but you won\u2019t be able to change it after you sign in.</p>' +
+      '<div class="btnrow"><button type="button" class="btn pri" data-act="guestout">Sign in or create an account</button><button type="button" class="btn" data-act="closesheet">Close</button></div>' +
+      '<p class="small" style="margin-top:14px"><button type="button" class="linkbtn" data-act="pview" data-v="delete">Delete my guest account</button></p>';
+  }
+  function verifyCode() {
+    var input = document.getElementById('acode'), btn = document.querySelector('#cform button[type=submit]');
+    var code = input.value.replace(/\D/g, '');
+    if (!code) return;
+    btn.disabled = true; btn.textContent = 'Checking\u2026';
+    sb.auth.verifyOtp({ email: acctSent, token: code, type: 'email' }).then(function (res) {
+      if (res.error) { acctMsg = /expired|invalid/i.test(res.error.message) ? 'That code didn\u2019t work. It may have expired: ask for a new one.' : 'Sign-in didn\u2019t work: ' + res.error.message; renderAcct(); return; }
+      acctMsg = ''; acctSent = ''; renderAcct();
+    }, function (err) { acctMsg = errText(err); renderAcct(); });
+  }
+
+  // ---------- Deleting an account (the app stores require a way to do this inside the app) ----------
+  function renderDelete(msg) {
+    var guest = isGuest();
+    return '<button type="button" class="hback" data-act="pview" data-v="main">\u2039 Account</button>' +
+      '<h2 id="sheet-title" style="margin:0 0 10px">Delete your ' + (guest ? 'guest ' : '') + 'account</h2>' + msg + warn(profMsg) +
+      '<p>This deletes your account for good: ' + (guest ? 'your guest name and' : 'your username, icebucks, avatar and items, the profiles and saved rinks stored in your account, and') +
+      ' every rink report, photo and review you sent. It can\u2019t be undone.</p>' +
+      '<p class="muted small">Your profile and saved rinks stay on this phone. Feedback you sent stays, without your account on it.</p>' +
+      '<div class="btnrow"><button type="button" class="btn pri" data-act="acctdelete">Delete my account</button><button type="button" class="btn" data-act="pview" data-v="main">Cancel</button></div>';
+  }
+  function deleteAccount() {
+    var b = document.querySelector('[data-act="acctdelete"]');
+    if (b) { b.disabled = true; b.textContent = 'Deleting\u2026'; }
+    var uid = user.id;
+    // Photos are removed through Storage first (Supabase doesn't let the database delete stored files),
+    // then delete_my_account() (supabase/08_delete_account.sql) removes the account and everything tied to it.
+    function wipe(bucket) {
+      return sb.storage.from(bucket).list(uid, { limit: 1000 }).then(function (res) {
+        var names = (res.data || []).map(function (f) { return uid + '/' + f.name; });
+        return names.length ? sb.storage.from(bucket).remove(names) : null;
+      }).catch(function () {});
+    }
+    Promise.all([wipe('profile-photos'), wipe('report-photos')]).then(function () { return sb.rpc('delete_my_account'); }).then(function (res) {
+      if (res.error) throw res.error;
+      linked = null; store.set('rr:linked', null);
+      acctView = 'main'; me = null; profMsg = '';
+      return sb.auth.signOut({ scope: 'local' });
+    }).then(function () { acctMsg = 'Your account was deleted.'; acctSent = ''; renderAcct(); },
+      function (err) { profMsg = 'Couldn\u2019t delete your account: ' + errText(err); renderAcct(); });
   }
   function signOut() {
     // Profiles stay on this device; they just stop being saved to the account.
@@ -387,7 +451,8 @@
       '<li><span>Your first review of a rink</span>' + ibs('+' + rv('first_review')) + '</li></ul>' +
       '<p class="muted small" style="margin:4px 0 0">Up to ' + rv('daily_cap') + ' icebucks a day from reports. Spend them on your look.</p>';
     h += '<p class="small" style="margin-top:16px">Signed in as <b>' + esc(user.email || 'you') + '</b>. Your profiles and saved rinks are saved to your account.</p>' +
-      '<div class="btnrow"><button type="button" class="btn" data-act="signout">Sign out</button><button type="button" class="btn" data-act="closesheet">Close</button></div>';
+      '<div class="btnrow"><button type="button" class="btn" data-act="signout">Sign out</button><button type="button" class="btn" data-act="closesheet">Close</button></div>' +
+      '<p class="small" style="margin-top:14px"><button type="button" class="linkbtn" data-act="pview" data-v="delete">Delete my account</button></p>';
     return h;
   }
   function saveUsername() {
@@ -1385,7 +1450,8 @@
     var when = generated ? new Date(generated) : null;
     return '<div class="foot"><p>Schedules from City of Toronto Open Data' + (when ? ', updated ' + when.toLocaleString('en-CA', { timeZone: 'America/Toronto', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(/\.$/, '') : '') +
       '. Times can change at short notice, so check the City\u2019s page for a rink before you go.</p>' +
-      '<p>Contains information licensed under the <a href="' + LICENCE_URL + '" target="_blank" rel="noopener">Open Government Licence \u2013 Toronto</a>. Not affiliated with the City of Toronto.</p></div>';
+      '<p>Contains information licensed under the <a href="' + LICENCE_URL + '" target="_blank" rel="noopener">Open Government Licence \u2013 Toronto</a>. Not affiliated with the City of Toronto.</p>' +
+      '<p><a href="' + home() + 'privacy.html" target="_blank" rel="noopener">Privacy policy</a></p></div>';
   }
 
   // ---------- City closures and notices ----------
@@ -1404,7 +1470,7 @@
     return closures.stale ? '<p class="muted small clnone">Rink closures couldn\u2019t be checked lately. See the <a href="' + esc(closures.page) + '" target="_blank" rel="noopener">City\u2019s closures page</a>.</p>' : '';
   }
   function getClosures() {
-    return fetch('data/closures.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+    return getJSON('data/closures.json')
       .catch(function () { return null; });
   }
   function closuresAt(id) { return closures.by[id] || []; }
@@ -1563,7 +1629,7 @@
   function loadCityEvents(force) {
     if (!force && Date.now() - cityEv.at < 300000) return;
     cityEv.at = Date.now();
-    fetch('data/city_events.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+    getJSON('data/city_events.json')
       .then(function (j) {
         // A copy more than three days old is no use.
         var list = j && j.events && !(j.generated && Date.now() - new Date(j.generated).getTime() > 3 * 86400000) ? j.events : [];
@@ -2492,6 +2558,7 @@
       case 'repdel': deleteReport(b); return;
       case 'google': if (sb) signInGoogle(); return;
       case 'signout': if (sb) signOut(); return;
+      case 'acctdelete': if (sb && user) deleteAccount(); return;
       case 'guest': if (sb) startGuest(); return;
       case 'guestout': if (sb) { afterGuest = null; signOut(); } return;
       case 'acctretry': acctSent = ''; acctMsg = ''; renderAcct(); return;
@@ -2502,6 +2569,7 @@
   document.addEventListener('submit', function (e) {
     if (e.target.id === 'pform') { e.preventDefault(); saveProfileForm(e.target); }
     if (e.target.id === 'aform') { e.preventDefault(); if (sb) signInEmail(); }
+    if (e.target.id === 'cform') { e.preventDefault(); if (sb) verifyCode(); }
     if (e.target.id === 'uform') { e.preventDefault(); if (sb) saveUsername(); }
   });
   document.addEventListener('input', function (e) {
@@ -2532,7 +2600,7 @@
   });
   function share(r) {
     if (!r) return;
-    var url = location.href.split('#')[0] + '#rink-' + encodeURIComponent(r.id);
+    var url = home() + '#rink-' + encodeURIComponent(r.id);
     var data = { title: r.name + ' skating schedule', url: url };
     if (navigator.share) { navigator.share(data).catch(function () {}); return; }
     if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { alertLine('Link copied'); }, function () { alertLine(url); });
@@ -2549,8 +2617,8 @@
   // ---------- data ----------
   function load() {
     Promise.all([
-      fetch('data/rinks.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }),
-      fetch('data/sessions.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }),
+      getJSON('data/rinks.json'),
+      getJSON('data/sessions.json'),
       getClosures()
     ]).then(function (res) {
       generated = res[1].generated || res[0].generated;
@@ -2592,7 +2660,8 @@
     });
   }
 
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  // The apps carry their own copy of the site, so they don't need the offline cache.
+  if (!NATIVE && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch(function () {});
   }
   load();

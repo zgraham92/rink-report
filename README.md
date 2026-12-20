@@ -18,6 +18,7 @@ City of Toronto Open Data: "Registered Programs and Drop In Courses Offering" (d
 ## Files
 
 - `site/` is the whole app: `index.html`, `styles.css`, `app.js`, plus the install files (`manifest.webmanifest`, `sw.js`, `icons/`).
+- `android/` and `ios/` are the phone apps (Capacitor), which wrap `site/`. See CLAUDE.md.
 - `scripts/build_data.py` builds the schedule data. `scripts/test_build_data.py` checks it.
 
 ## Try it on your computer
