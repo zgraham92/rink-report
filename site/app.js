@@ -1383,7 +1383,7 @@
   }
   function credits() {
     var when = generated ? new Date(generated) : null;
-    return '<div class="foot"><p>Schedules from City of Toronto Open Data' + (when ? ', updated ' + when.toLocaleString('en-CA', { timeZone: 'America/Toronto', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '') +
+    return '<div class="foot"><p>Schedules from City of Toronto Open Data' + (when ? ', updated ' + when.toLocaleString('en-CA', { timeZone: 'America/Toronto', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(/\.$/, '') : '') +
       '. Times can change at short notice, so check the City\u2019s page for a rink before you go.</p>' +
       '<p>Contains information licensed under the <a href="' + LICENCE_URL + '" target="_blank" rel="noopener">Open Government Licence \u2013 Toronto</a>. Not affiliated with the City of Toronto.</p></div>';
   }
@@ -1780,6 +1780,8 @@
     return '<button type="button" class="mrow" data-act="' + act + '"' + (v ? ' data-v="' + v + '"' : '') + '><span class="mi">' + ico + '</span>' +
       '<span class="mt"><b>' + title + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="chev" aria-hidden="true">\u203a</span></button>';
   }
+  var moreOpen = false;
+  document.addEventListener('toggle', function (e) { if (e.target.id === 'hubmore') moreOpen = e.target.open; }, true);
   function hubMain() {
     var p = profile(), signed = !!(user && me && !isGuest()), guest = isGuest();
     var h = '<div class="hubtop">' +
@@ -1799,12 +1801,14 @@
       (signinOn && !user ? mrow('account', '', ICON.person, 'Sign in', 'Earn icebucks, build an avatar and send rink reports, or continue as a guest') : '') +
       (signinOn && guest ? mrow('account', '', ICON.person, 'Sign in or create an account', 'You\u2019re a guest. Sign in to earn icebucks and build an avatar') : '') +
       (me && me.admin ? mrow('review', '', ICON.check, 'Review reports and reviews', 'Photos, flagged reports and flagged reviews') + mrow('hub', 'inbox', ICON.inbox, 'Feedback inbox', 'Messages sent from the app') : '') +
-      '</div><div class="menu">' +
+      (owner ? mrow('owner', '', ICON.edit, 'Change app', 'Ask Claude to change Rink Report') : '') +
+      // Share, feedback and problem reports sit under one row that opens like a drop-down (the owner asked for this).
+      '</div><details class="menu hmore" id="hubmore"' + (moreOpen ? ' open' : '') + '><summary class="mrow"><span class="mi">' + ICON.chat + '</span>' +
+      '<span class="mt"><b>Share and feedback</b><small>Share the app, send feedback, report a problem</small></span><span class="chev" aria-hidden="true">\u203a</span></summary>' +
       mrow('shareapp', '', ICON.share, 'Share the app', 'Send Rink Report to a friend') +
       mrow('hub', 'idea', ICON.chat, 'Send feedback', 'Ideas, likes and wishes') +
       mrow('hub', 'problem', ICON.warn, 'Report a problem', 'Something wrong or not working') +
-      (owner ? mrow('owner', '', ICON.edit, 'Change app', 'Ask Claude to change Rink Report') : '') +
-      '</div><p class="muted small hubfoot">Your profiles and saved rinks are kept on this phone' + (signed ? ' and in your account' : '') + '.</p>' + credits();
+      '</details><p class="muted small hubfoot">Your profiles and saved rinks are kept on this phone' + (signed ? ' and in your account' : '') + '.</p>' + credits();
     return h;
   }
   function pickRow(r) {
