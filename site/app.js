@@ -1802,9 +1802,9 @@
       (signinOn && guest ? mrow('account', '', ICON.person, 'Sign in or create an account', 'You\u2019re a guest. Sign in to earn icebucks and build an avatar') : '') +
       (me && me.admin ? mrow('review', '', ICON.check, 'Review reports and reviews', 'Photos, flagged reports and flagged reviews') + mrow('hub', 'inbox', ICON.inbox, 'Feedback inbox', 'Messages sent from the app') : '') +
       (owner ? mrow('owner', '', ICON.edit, 'Change app', 'Ask Claude to change Rink Report') : '') +
-      // Share, feedback and problem reports sit under one "Help and feedback" row that opens like a drop-down (the owner asked for this).
+      // Share, feedback and problem reports sit under one "Support" row that opens like a drop-down (the owner asked for this).
       '</div><details class="menu hmore" id="hubmore"' + (moreOpen ? ' open' : '') + '><summary class="mrow"><span class="mi">' + ICON.chat + '</span>' +
-      '<span class="mt"><b>Help and feedback</b><small>Share the app, send feedback, report a problem</small></span><span class="chev" aria-hidden="true">\u203a</span></summary>' +
+      '<span class="mt"><b>Support</b><small>Share the app, send feedback, report a problem</small></span><span class="chev" aria-hidden="true">\u203a</span></summary>' +
       mrow('shareapp', '', ICON.share, 'Share the app', 'Send Rink Report to a friend') +
       mrow('hub', 'idea', ICON.chat, 'Send feedback', 'Ideas, likes and wishes') +
       mrow('hub', 'problem', ICON.warn, 'Report a problem', 'Something wrong or not working') +
