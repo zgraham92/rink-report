@@ -393,7 +393,7 @@
     return p.icebucks != null ? h + ' <span class="ubal" title="' + p.icebucks + ' icebucks">' + ibs(p.icebucks) + '</span>' : h;
   }
   function isGuest() { return !!(user && (user.is_anonymous || (me && me.guest))); }
-  var REWARD_DEFAULTS = { welcome: 25, quick_report: 5, note: 10, first_at_rink: 5, photo_approved: 15, daily_cap: 60, flags_to_hide: 3, first_review: 10 };
+  var REWARD_DEFAULTS = { welcome: 100, quick_report: 5, note: 10, first_at_rink: 5, photo_approved: 15, daily_cap: 60, flags_to_hide: 3, first_review: 10 };
   function rv(k) { return rewardsCfg && rewardsCfg[k] != null ? rewardsCfg[k] : (REWARD_DEFAULTS[k] || 0); }
   function errText(err) { return (err && err.message) || 'Something went wrong. Try again.'; }
   function warn(text) { return text ? '<p class="warn" role="status">' + esc(text) + '</p>' : ''; }

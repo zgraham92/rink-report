@@ -10,7 +10,7 @@ create table if not exists public.rewards (
   about text not null default ''
 );
 insert into public.rewards (action, value, about) values
-  ('welcome', 25, 'Icebucks for picking a username the first time'),
+  ('welcome', 100, 'Icebucks for picking a username the first time'),
   ('quick_report', 5, 'Icebucks for any rink report'),
   ('note', 10, 'Extra icebucks for a note of 20 characters or more'),
   ('first_at_rink', 5, 'Extra icebucks for a person''s first report at a rink'),
