@@ -396,6 +396,16 @@
   var REWARD_DEFAULTS = { welcome: 100, quick_report: 5, note: 10, first_at_rink: 5, photo_approved: 15, daily_cap: 60, flags_to_hide: 3, first_review: 10 };
   function rv(k) { return rewardsCfg && rewardsCfg[k] != null ? rewardsCfg[k] : (REWARD_DEFAULTS[k] || 0); }
   function errText(err) { return (err && err.message) || 'Something went wrong. Try again.'; }
+  // A short message above the tab bar, in place of the browser's alert box.
+  var toastTimer = 0;
+  function toast(text) {
+    var el = document.getElementById('toast');
+    if (!el) { el = document.createElement('p'); el.id = 'toast'; el.className = 'toast'; el.setAttribute('role', 'alert'); }
+    var host = document.querySelector('dialog[open]') || document.body;
+    if (el.parentNode !== host) host.appendChild(el);
+    el.textContent = text || 'Something went wrong. Try again.'; el.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { el.hidden = true; }, 5000);
+  }
   function warn(text) { return text ? '<p class="warn" role="status">' + esc(text) + '</p>' : ''; }
   function loadMe() {
     if (!sb || !user) return Promise.resolve();
@@ -902,7 +912,7 @@
     var r = null;
     Object.keys(repCache).forEach(function (k) { repCache[k].list.forEach(function (x) { if (x.id === id) r = x; }); });
     sb.rpc('delete_my_report', { p_id: id }).then(function (res) {
-      if (res.error) { alert(res.error.message); return; }
+      if (res.error) { toast(res.error.message); return; }
       if (r && r.photo_path) sb.storage.from('report-photos').remove([r.photo_path]);
       loadLive(true);
       if (box) loadReports(box.dataset.rink, true);
@@ -1236,7 +1246,7 @@
     var id = +btn.dataset.id, yes = btn.dataset.v === '1';
     btn.disabled = true;
     sb.rpc('moderate_review', { p_id: id, p_hide: yes }).then(function (res) {
-      if (res.error) { alert(res.error.message); btn.disabled = false; return; }
+      if (res.error) { toast(res.error.message); btn.disabled = false; return; }
       flaggedRevs = flaggedRevs.filter(function (x) { return x.id !== id; });
       revCache = {}; statsAt = 0;
       drawReview();
@@ -1247,7 +1257,7 @@
     btn.disabled = true;
     var call = kind === 'photo' ? sb.rpc('review_photo', { p_id: id, p_approve: yes }) : sb.rpc('moderate_report', { p_id: id, p_hide: yes });
     call.then(function (res) {
-      if (res.error) { alert(res.error.message); btn.disabled = false; return; }
+      if (res.error) { toast(res.error.message); btn.disabled = false; return; }
       if (kind === 'photo' && !yes && r && r.photo_path) sb.storage.from('report-photos').remove([r.photo_path]);
       if (r) {
         if (kind === 'photo') r.photo_status = yes ? 'approved' : 'rejected'; else r.reviewed = true;
@@ -1502,7 +1512,7 @@
   function rinkClosures(id) {
     if (!closures.at) return staleClosures();
     var list = closuresAt(id);
-    if (!list.length) return '<p class="muted small clnone">No City closures or notices for this rink. ' + checkedWords() + '.</p>';
+    if (!list.length) return '<p class="muted small clnone">No City closures or notices for this rink. ' + checkedWords().replace(/\.$/, '') + '.</p>';
     return '<div class="closures' + (closedAt(id).length ? ' isclosed' : '') + '"><h3>City notices</h3><ul class="cls">' +
       list.map(function (c) { return clItem(c, false); }).join('') + '</ul>' + clSource() + '</div>';
   }
@@ -2008,7 +2018,7 @@
     var id = +btn.dataset.id;
     btn.disabled = true;
     sb.rpc('feedback_done', { p_id: id }).then(function (res) {
-      if (res.error) { btn.disabled = false; alert(res.error.message); return; }
+      if (res.error) { btn.disabled = false; toast(res.error.message); return; }
       inbox = inbox.filter(function (f) { return f.id !== id; }); drawHub();
     });
   }
