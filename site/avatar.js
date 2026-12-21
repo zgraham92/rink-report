@@ -41,7 +41,7 @@
     ['head-none', 'head', 'Nothing', 0], ['head-headband', 'head', 'Headband', 10], ['head-toque', 'head', 'Toque', 15],
     ['head-cap', 'head', 'Ball cap', 15], ['head-pompom', 'head', 'Pom-pom toque', 20], ['head-backcap', 'head', 'Backwards cap', 20],
     ['head-trapper', 'head', 'Trapper hat', 35], ['head-helmet', 'head', 'Helmet', 40], ['head-cage', 'head', 'Helmet and cage', 60],
-    ['head-visor', 'head', 'Helmet and visor', 60], ['head-goalie', 'head', 'Goalie mask', 100], ['head-crown', 'head', 'Crown', 150],
+    ['head-visor', 'head', 'Helmet and visor', 60], ['head-goalie', 'head', 'Goalie mask', 100], ['head-crown', 'head', 'Crown', 10000],
     ['body-tee', 'body', 'T-shirt', 0], ['body-hoodie', 'body', 'Hoodie', 20], ['body-plaid', 'body', 'Plaid shirt', 25],
     ['body-puffer', 'body', 'Puffer jacket', 30],
     ['body-jersey', 'body', 'Classic jersey', 50], ['body-yoke', 'body', 'Shoulder yoke jersey', 60],

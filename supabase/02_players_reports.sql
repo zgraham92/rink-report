@@ -515,7 +515,7 @@ insert into public.shop_items (id, slot, name, price) values
   ('head-cage', 'head', 'Helmet and cage', 60),
   ('head-visor', 'head', 'Helmet and visor', 60),
   ('head-goalie', 'head', 'Goalie mask', 100),
-  ('head-crown', 'head', 'Crown', 150),
+  ('head-crown', 'head', 'Crown', 10000),
   ('body-tee', 'body', 'T-shirt', 0),
   ('body-hoodie', 'body', 'Hoodie', 20),
   ('body-plaid', 'body', 'Plaid shirt', 25),

@@ -385,7 +385,7 @@
   // ---------- Player profile: username, avatar, icebucks and a private photo ----------
   var me = null, rewardsCfg = null, acctView = 'main', draft = null, draftTab = 'face', myPhotoUrl = null, profMsg = '';
   var IB = '<svg class="ib" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="#bfe6ff" stroke="#3a8fd0" stroke-width="1.3"/><path d="M4.6 5.4 L7.6 4.3" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>';
-  function ibs(n) { return '<span class="ibs">' + IB + n + '</span>'; }
+  function ibs(n) { return '<span class="ibs">' + IB + (typeof n === 'number' ? n.toLocaleString('en-CA') : n) + '</span>'; }
   // A writer's name on a report or review, with their icebucks beside it (guests get a "Guest" tag instead).
   function whoName(p, you) {
     var h = '<b>' + esc(p.username || 'Skater') + (you ? ' (you)' : '') + '</b>';
@@ -969,7 +969,7 @@
       '<label class="flabel" for="t311note">Details</label><textarea id="t311note" maxlength="1000" placeholder="For example: The rink was locked at 7 pm during public skating">' + esc(t3.note) + '</textarea>' +
       '<div class="btnrow"><a class="btn pri" id="t311mail" href="' + esc(mail311Href()) + '">Email 311</a>' +
       '<a class="btn" id="t311form" href="' + esc(T311_FORM + form311(r).id) + '" target="_blank" rel="noopener">City\u2019s online form</a><a class="btn" href="tel:311">Call 311</a>' +
-      '<button type="button" class="btn" data-act="t311copy">Copy details</button><button type="button" class="btn" data-act="closesheet">Close</button></div>' +
+      '<button type="button" class="btn" data-act="closesheet">Close</button></div>' +
       '<p class="muted small" style="margin:10px 0 0">The City\u2019s online form copies your details first, so you can paste them in' +
       (form311(r).pick ? '. When it asks what needs attention, pick \u201c' + form311(r).pick + '\u201d.' : '.') + '</p>' +
       '<p class="muted small" id="t311msg" role="status" style="margin:10px 0 0">Outside Toronto, call ' + T311_OUTSIDE + '. In an emergency, call 911.</p>';
