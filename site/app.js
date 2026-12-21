@@ -969,21 +969,20 @@
       '<label class="flabel" for="t311note">Details</label><textarea id="t311note" maxlength="1000" placeholder="For example: The rink was locked at 7 pm during public skating">' + esc(t3.note) + '</textarea>' +
       '<div class="btnrow"><a class="btn pri" id="t311mail" href="' + esc(mail311Href()) + '">Email 311</a>' +
       '<a class="btn" id="t311form" href="' + esc(T311_FORM + form311(r).id) + '" target="_blank" rel="noopener">City\u2019s online form</a><a class="btn" href="tel:311">Call 311</a>' +
-      '<button type="button" class="btn" data-act="t311copy">Copy details</button><button type="button" class="btn" data-act="closesheet">Close</button></div>' +
+      '<button type="button" class="btn" data-act="closesheet">Close</button></div>' +
       '<p class="muted small" style="margin:10px 0 0">The City\u2019s online form copies your details first, so you can paste them in' +
       (form311(r).pick ? '. When it asks what needs attention, pick \u201c' + form311(r).pick + '\u201d.' : '.') + '</p>' +
       '<p class="muted small" id="t311msg" role="status" style="margin:10px 0 0">Outside Toronto, call ' + T311_OUTSIDE + '. In an emergency, call 911.</p>';
     var ta = document.getElementById('t311note');
     ta.addEventListener('input', function () { t3.note = ta.value; document.getElementById('t311mail').href = mail311Href(); });
     // Copy the details as the City's form opens in a new tab, so they can be pasted into it. The link still opens if copying fails.
-    document.getElementById('t311form').addEventListener('click', function () { copy311(true); });
+    document.getElementById('t311form').addEventListener('click', copy311);
   }
-  function copy311(forForm) {
+  function copy311() {
     var m = mail311(), text = m.subject + '\n\n' + m.body.replace(/\r\n/g, '\n'), msg = document.getElementById('t311msg');
     var done = function (ok) {
       if (!msg) return;
-      if (forForm) msg.textContent = ok ? 'Details copied. Paste them into the City\u2019s form when it asks for a description.' : 'The City\u2019s form opened. Type your details there, or use Email 311.';
-      else msg.textContent = ok ? 'Copied. Paste it into an email to ' + T311_MAIL + ' or read it out when you call 311.' : 'Couldn\u2019t copy. Use Email 311 instead.';
+      msg.textContent = ok ? 'Details copied. Paste them into the City\u2019s form when it asks for a description.' : 'The City\u2019s form opened. Type your details there, or use Email 311.';
     };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); }); else done(false);
   }
@@ -2555,7 +2554,6 @@
         var tk = t3.kinds.indexOf(b.dataset.v);
         if (tk === -1) t3.kinds.push(b.dataset.v); else t3.kinds.splice(tk, 1);
         b.setAttribute('aria-pressed', String(tk === -1)); document.getElementById('t311mail').href = mail311Href(); return;
-      case 't311copy': copy311(); return;
       case 'nudgego': hideNudge(); openReportForm(b.dataset.id); return;
       case 'nudgeno': hideNudge(); return;
       case 'nudgeoff': hideNudge(); setNudge(false); return;
