@@ -262,6 +262,7 @@
   function acctOpen() { return sheet.open && document.getElementById('acct'); }
   function refreshAcct() { if (acctOpen()) renderAcct(); }
   function openAccount() {
+    if (!sheet.open) hubEntry = 'main';
     document.getElementById('sheet-body').innerHTML = '<div id="acct"></div>';
     if (!sheet.open) { if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', ''); }
     renderAcct();
@@ -270,7 +271,7 @@
   function renderAcct() {
     var el = document.getElementById('acct');
     if (!el) return;
-    var h = acctView === 'main' || !user ? '<button type="button" class="hback" data-act="hub" data-v="main">\u2039 Profile</button>' : '';
+    var h = acctView !== 'main' && user ? '' : hubEntry === 'prefs' ? HUBBACK.replace('"main"', '"prefs"').replace('Profile', 'My skater') : HUBBACK;
     if (!(user && sb)) h += '<h2 id="sheet-title" style="margin:0 0 6px">Sign in</h2>';
     var msg = acctMsg ? '<p class="warn" role="status">' + esc(acctMsg) + '</p>' : '';
     if (!SB_URL || !SB_KEY) {
@@ -855,7 +856,7 @@
     };
     if (!sb) startAuth().then(run, function () { openAccount(); }); else run();
   }
-  function showSheet() { if (!sheet.open) { if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', ''); } }
+  function showSheet() { if (!sheet.open) { hubEntry = 'main'; if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', ''); } }
   // Reports can only be sent from within 1 km of the rink, so they describe what's really there.
   // The phone checks its own location: it isn't sent with the report or saved anywhere.
   var NEAR_KM = 1, repFrom = null;
@@ -2034,7 +2035,7 @@
   var hubView = 'main', hubQ = '', hubMsg = '', hubNote = '', hubFrom = 'home', fbDraft = '', fbView = '', fbBusy = false, fbSent = '', inbox = null;
   function hubOpen() { return !!(sheet.open && document.getElementById('hub')); }
   function openHub(v) {
-    if (!sheet.open) hubFrom = curHash().slice(0, 60);
+    if (!sheet.open) { hubFrom = curHash().slice(0, 60); hubEntry = v || 'main'; }
     hubView = v || 'main'; hubMsg = ''; hubNote = '';
     document.getElementById('sheet-body').innerHTML = '<div id="hub"></div>';
     if (!sheet.open) { if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', ''); }
@@ -2044,10 +2045,15 @@
     var el = document.getElementById('hub');
     if (!el) return;
     var v = hubView;
+    if (v === 'main') hubEntry = 'main';
     el.innerHTML = v === 'rinks' ? hubRinks() : (v === 'prefs' || v === 'new') ? hubPrefs(v === 'new') :
       (v === 'idea' || v === 'problem') ? hubFeedback(v) : v === 'support' ? hubSupport() : v === 'legal' ? hubLegal() : v === 'blocks' ? hubBlocks() : v === 'inbox' ? hubInbox() : v === 'remind' && NATIVE ? hubRemind() : hubMain();
   }
   var HUBBACK = '<button type="button" class="hback" data-act="hub" data-v="main">\u2039 Profile</button>';
+  // Someone who came straight to a page from Home ("Change", "Choose my rinks") goes back to Home from it, not to the profile.
+  // Seeing the main profile page makes the profile the way back again.
+  var hubEntry = 'main';
+  function hubBack() { return hubEntry === 'main' ? HUBBACK : ''; }
   function initial(name) { return esc((Array.from(name || '?')[0] || '?').toUpperCase()); }
   function mrow(act, v, ico, title, sub) {
     return '<button type="button" class="mrow" data-act="' + act + '"' + (v ? ' data-v="' + v + '"' : '') + '><span class="mi">' + ico + '</span>' +
@@ -2097,7 +2103,7 @@
   }
   function hubRinks() {
     var p = profile(), mine = favs.filter(function (id) { return rinks[id]; }).map(function (id) { return rinks[id]; });
-    return HUBBACK + '<h2 id="sheet-title">My rinks</h2>' +
+    return hubBack() + '<h2 id="sheet-title">My rinks</h2>' +
       '<p class="muted small" style="margin:2px 0 12px">' + 'Sessions at these rinks show up on Home. Tap the heart to add or remove a rink.</p>' +
       (mine.length ? '<div class="list">' + mine.map(pickRow).join('') + '</div>' : '<p class="empty-line">No rinks saved yet. Add some below.</p>') +
       '<p class="hubh">Add rinks</p><div class="hubsearch"><input type="search" id="hubq" placeholder="Search by name or area" aria-label="Search rinks" value="' + esc(hubQ) + '" autocomplete="off">' +
@@ -2119,7 +2125,7 @@
   }
   function hubPrefs(isNew) {
     var p = isNew ? { name: '', age: null, kinds: [] } : profile();
-    return HUBBACK + '<h2 id="sheet-title">' + (isNew ? 'Add someone' : 'My skater') + '</h2>' +
+    return hubBack() + '<h2 id="sheet-title">' + (isNew ? 'Add someone' : 'My skater') + '</h2>' +
       (isNew ? '<p class="muted small" style="margin:2px 0 12px">Each person gets their own saved rinks and activities, so a family can share one phone. Kept on this phone only.</p>' : skaterCard()) +
       '<form id="pform" data-new="' + (isNew ? 1 : 0) + '">' +
       '<span class="flabel">Activities to show</span><div class="chips" role="group" aria-label="Activities">' +
@@ -2130,7 +2136,7 @@
       Object.keys(AGES).map(function (g) {
         return '<button type="button" class="chip" data-act="pkind" data-g="1" data-v="' + g + '" aria-pressed="' + ((p.ages || []).indexOf(g) !== -1) + '">' + AGES[g].name + '</button>';
       }).join('') + '</div><p class="muted small" style="margin:4px 0 0">Sessions open to all ages always show. Pick none to see every age.</p>' +
-      '<div class="btnrow"><button type="submit" class="btn pri">' + (isNew ? 'Add' : 'Save') + '</button><button type="button" class="btn" data-act="hub" data-v="main">Cancel</button></div></form>' +
+      '<div class="btnrow"><button type="submit" class="btn pri">' + (isNew ? 'Add' : 'Save') + '</button><button type="button" class="btn" data-act="' + (hubEntry === 'main' ? 'hub' : 'closesheet') + '" data-v="main">Cancel</button></div></form>' +
       '';
   }
   function saveProfileForm(form) {
@@ -2144,7 +2150,9 @@
     } else {
       profile().name = name; profile().age = age; F.kinds = kinds.slice(); F.ages = groups; saveFilters();
     }
-    saveProfiles(); homeDay = null; hubView = 'main'; drawHub(); sheet.scrollTop = 0; turnPage(true); rerender();
+    saveProfiles();
+    if (hubEntry !== 'main') { var y = window.scrollY; closeSheet(); rerender(); window.scrollTo(0, y); return; } // the same day and place on Home
+    homeDay = null; hubView = 'main'; drawHub(); sheet.scrollTop = 0; turnPage(true); rerender();
   }
   function deleteProfile() {
     var p = profile();
