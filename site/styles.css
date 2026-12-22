@@ -13,6 +13,7 @@
   --display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
   --body: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --tabh: 62px;
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -194,9 +195,9 @@ input[type="search"], input[type="text"], input[type="email"], input[type="numbe
 .rrow a.rn { font-weight: 600; color: var(--tx); text-decoration: none; }
 @media (hover: hover) { .rrow a.rn:hover { text-decoration: underline; } }
 .heart { border: 0; background: none; cursor: pointer; padding: 10px; border-radius: 50%; color: var(--mu); line-height: 0; }
-.heart .ico, .savebtn .ico { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.heart .ico, .savebtn .ico { width: 24px; height: 24px; fill: var(--hi); fill-opacity: 0; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
 .heart[aria-pressed="true"], .savebtn[aria-pressed="true"] { color: var(--hi); }
-.heart[aria-pressed="true"] .ico, .savebtn[aria-pressed="true"] .ico { fill: currentColor; }
+.heart[aria-pressed="true"] .ico, .savebtn[aria-pressed="true"] .ico { fill-opacity: 1; }
 .savebtn {
   display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer;
   border: 1px solid var(--ln); background: var(--card); color: var(--tx); border-radius: 999px; padding: 7px 14px 7px 10px; min-height: 44px; font-weight: 600;
@@ -328,7 +329,7 @@ dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2
 .avn { font-size: .78rem; font-weight: 600; line-height: 1.15; }
 .avp { font-size: .75rem; color: var(--mu); }
 .avp.own { color: var(--ok); font-weight: 600; }
-.avbar { position: sticky; bottom: calc(-18px - env(safe-area-inset-bottom, 0px)); background: var(--card); border-top: 1px solid var(--ln); margin: 14px -18px calc(-18px - env(safe-area-inset-bottom, 0px)); padding: 10px 18px calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.avbar { position: sticky; bottom: 0; background: var(--card); border-top: 1px solid var(--ln); margin: 14px -18px calc(-18px - env(safe-area-inset-bottom, 0px)); padding: 10px 18px calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .avbar p { flex-basis: 100%; }
 
 /* Rink reports */
@@ -448,7 +449,8 @@ dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2
 .hubname p { margin: 3px 0 0; }
 .sesstop { display: flex; gap: 10px; }
 .sesstop > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.xbtn { flex: none; align-self: flex-start; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--chip); color: var(--tx); padding: 0 0 5px; font-size: 2.5rem; line-height: 1; cursor: pointer; }
+/* The sheet's X: every pop-up page has this one. Text wraps beside it, and it stays in the corner while the page scrolls. */
+.xbtn { float: right; position: sticky; top: 18px; z-index: 3; margin: 18px max(18px, env(safe-area-inset-right, 0px)) 6px 12px; box-shadow: 0 0 0 4px var(--card); width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--chip); color: var(--tx); padding: 0 0 5px; font-size: 2.5rem; line-height: 1; cursor: pointer; }
 .hubh { margin: 18px 0 8px; font-size: .8rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--mu); }
 .menu { margin-top: 16px; border: 1px solid var(--ln); border-radius: 14px; overflow: hidden; }
 .mrow {
@@ -564,6 +566,7 @@ dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2
 }
 .nudge { transition: opacity .25s ease-out, translate .3s cubic-bezier(.2, .8, .2, 1); }
 @starting-style { .nudge { opacity: 0; translate: 0 16px; } }
+.nudge.bye { opacity: 0; translate: 0 16px; transition-duration: .2s; }
 .nudge p { margin: 0 0 10px; }
 .nudge .btnrow { margin: 0; flex-wrap: wrap; align-items: center; }
 .toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
@@ -645,6 +648,35 @@ body::after {
   bottom: calc(env(safe-area-inset-bottom, 0px) + var(--tabh) + 26px);
   background: var(--card); color: var(--tx); border: 1px solid var(--ln); border-left: 4px solid var(--bad); border-radius: 12px;
   margin: 0; padding: 12px 14px; box-shadow: 0 8px 26px rgba(5, 12, 18, .25); font-size: .95rem;
+}
+
+/* Comes and goes the way the "Are you at the rink?" prompt does. */
+.toast { transition: opacity .25s ease-out, translate .3s cubic-bezier(.2, .8, .2, 1), display .3s allow-discrete; }
+@starting-style { .toast { opacity: 0; translate: 0 16px; } }
+.toast[hidden] { opacity: 0; translate: 0 16px; transition-duration: .2s; }
+
+/* Icebucks earned, or a new look just bought: a small bounce, once. */
+.earned { transform-origin: left center; }
+.earned, .pav.bought { transition: opacity .2s var(--ease-out), scale .36s cubic-bezier(.34, 1.56, .64, 1); }
+@starting-style { .earned, .pav.bought { opacity: 0; scale: .9; } }
+
+/* "Hold to delete": the red fills up while it's held (HOLD_MS in app.js) and drains quickly when let go. */
+.btn.hold {
+  position: relative; overflow: hidden; border-color: var(--bad); color: var(--bad);
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+.holdfill {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: var(--bad); color: var(--badb); clip-path: inset(0 100% 0 0); transition: clip-path .2s var(--ease-out);
+}
+.holding .holdfill { clip-path: inset(0); transition: clip-path 2s linear; }
+
+/* Reduced motion: these fade in place instead of moving. The delete button still fills, because that shows how long to hold. */
+@media (prefers-reduced-motion: reduce) {
+  .toast, .nudge { translate: none !important; transition: opacity .2s ease-out, display .2s allow-discrete !important; }
+  .earned, .pav.bought { scale: none !important; transition: opacity .2s ease-out !important; }
+  .holdfill { transition: clip-path .2s ease-out !important; }
+  .holding .holdfill { transition: clip-path 2s linear !important; }
 }
 
 /* People who ask their phone for more contrast get full-strength text and clear edges. */

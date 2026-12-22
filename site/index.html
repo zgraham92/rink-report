@@ -44,7 +44,8 @@
   <a href="#community" data-tab="community"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.2 19.5c.4-3.4 2.8-5.6 5.8-5.6s5.4 2.2 5.8 5.6z"/><circle cx="16.6" cy="9.4" r="2.5"/><path d="M15.9 14.1c2.6-.3 4.6 1.5 4.9 4.6h-4.4"/></svg>Community</a>
 </nav>
 
-<dialog id="sheet" aria-labelledby="sheet-title">
+<dialog id="sheet" aria-labelledby="sheet-title" tabindex="-1">
+  <button type="button" class="xbtn" data-act="closesheet" aria-label="Close">×</button>
   <div id="sheet-body"></div>
 </dialog>
 
