@@ -15,7 +15,10 @@
     share: icon('<path d="M12 15V4.5M8.2 8.2L12 4.5l3.8 3.7"/><path d="M5 12v7.5h14V12"/>'),
     chat: icon('<path d="M4.5 5.5h15v10.5H10l-5.5 4z"/>'),
     warn: icon('<path d="M12 4.5l8.5 15h-17z"/><path d="M12 10v4.2M12 17v.3"/>'),
-    edit: icon('<path d="M4.5 19.5h4l10-10-4-4-10 10z"/><path d="M13 7l4 4"/>')
+    edit: icon('<path d="M4.5 19.5h4l10-10-4-4-10 10z"/><path d="M13 7l4 4"/>'),
+    doc: icon('<path d="M6 3.8h8l4 4v12.4H6z"/><path d="M14 3.8v4h4M9 12h6M9 15.5h6"/>'),
+    lock: icon('<rect x="5.5" y="10.5" width="13" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>'),
+    code: icon('<path d="M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5"/>')
   };
   var REPO = 'zgraham92/rink-report';
   // The iPhone and Android apps (see capacitor.config.json) run this same code from a copy inside the app.
@@ -1527,14 +1530,6 @@
     }
     return '';
   }
-  function credits() {
-    var when = generated ? new Date(generated) : null;
-    return '<div class="foot"><p>Schedules from City of Toronto Open Data' + (when ? ', updated ' + when.toLocaleString('en-CA', { timeZone: 'America/Toronto', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(/\.$/, '') : '') +
-      '. Times can change at short notice, so check the City\u2019s page for a rink before you go.</p>' +
-      '<p>Contains information licensed under the <a href="' + LICENCE_URL + '" target="_blank" rel="noopener">Open Government Licence \u2013 Toronto</a>. Not affiliated with the City of Toronto.</p>' +
-      '<p><a href="' + home() + 'privacy.html" target="_blank" rel="noopener">Privacy policy</a></p></div>';
-  }
-
   // ---------- City closures and notices ----------
   // data/closures.json is copied from the City's "Ice Rink Closures & Service Alerts" page every half hour
   // by the publish workflow (scripts/build_closures.py), because the City's site can't be read from here directly.
@@ -1919,7 +1914,7 @@
     if (!el) return;
     var v = hubView;
     el.innerHTML = v === 'rinks' ? hubRinks() : (v === 'prefs' || v === 'new') ? hubPrefs(v === 'new') :
-      (v === 'idea' || v === 'problem') ? hubFeedback(v) : v === 'support' ? hubSupport() : v === 'inbox' ? hubInbox() : v === 'remind' && NATIVE ? hubRemind() : hubMain();
+      (v === 'idea' || v === 'problem') ? hubFeedback(v) : v === 'support' ? hubSupport() : v === 'legal' ? hubLegal() : v === 'inbox' ? hubInbox() : v === 'remind' && NATIVE ? hubRemind() : hubMain();
   }
   var HUBBACK = '<button type="button" class="hback" data-act="hub" data-v="main">\u2039 Profile</button>';
   function initial(name) { return esc((Array.from(name || '?')[0] || '?').toUpperCase()); }
@@ -1946,7 +1941,8 @@
       (signinOn && guest ? mrow('account', '', ICON.person, 'Sign in or create an account', 'Sign in to earn icebucks, build an avatar and more') : '') +
       (me && me.admin ? mrow('review', '', ICON.check, 'Review reports and reviews', 'Photos, flagged reports and flagged reviews') + mrow('hub', 'inbox', ICON.inbox, 'Feedback inbox', 'Messages sent from the app') : '') +
       '</div><div class="menu">' + mrow('hub', 'support', ICON.chat, 'Support', 'Share the app, send feedback, report a problem') +
-      '</div><p class="muted small hubfoot">Your profiles and saved rinks are kept on this phone' + (signed ? ' and in your account' : '') + '.</p>' + credits();
+      mrow('hub', 'legal', ICON.doc, 'Legal', 'Terms, privacy policy and data credits') +
+      '</div><p class="muted small hubfoot">Your profiles and saved rinks are kept on this phone' + (signed ? ' and in your account' : '') + '.</p>';
     return h;
   }
   function pickRow(r) {
@@ -2021,6 +2017,26 @@
       mrow('shareapp', '', ICON.share, 'Share the app', 'Send Rink Report to a friend') +
       mrow('hub', 'idea', ICON.chat, 'Send feedback', 'Ideas, likes and wishes') +
       mrow('hub', 'problem', ICON.warn, 'Report a problem', 'Something wrong or not working') + '</div>';
+  }
+  // Everything the app must show by law or by a licence, in one place (the owner asked for a Legal page).
+  function hubLegal() {
+    function row(file, ico, title, sub) {
+      return '<a class="mrow" href="' + home() + file + '" target="_blank" rel="noopener"><span class="mi">' + ico + '</span>' +
+        '<span class="mt"><b>' + title + '</b><small>' + sub + '</small></span><span class="chev" aria-hidden="true">\u203a</span></a>';
+    }
+    function link(url, text) { return '<a href="' + url + '" target="_blank" rel="noopener">' + text + '</a>'; }
+    var when = generated ? new Date(generated).toLocaleString('en-CA', { timeZone: 'America/Toronto', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+    return HUBBACK + '<h2 id="sheet-title">Legal</h2><div class="menu">' +
+      row('terms.html', ICON.doc, 'Terms of use', 'The rules for using the app and posting') +
+      row('privacy.html', ICON.lock, 'Privacy policy', 'What we keep and how to delete it') +
+      row('licences.html', ICON.code, 'Open-source licences', 'Software and fonts the app uses') + '</div>' +
+      '<div class="legal"><h3>City of Toronto data</h3>' +
+      '<p>Schedules, closures and City events come from the City of Toronto. Contains information licensed under the ' + link(LICENCE_URL, 'Open Government Licence \u2013 Toronto') + '.</p>' +
+      '<p>Rink Report is not affiliated with or endorsed by the City of Toronto. Times can change at short notice, so check the City\u2019s page for a rink before you go.' +
+      (when ? ' Schedules last updated ' + when.replace(/\.$/, '') + '.' : '') + '</p>' +
+      '<h3>Maps</h3><p>\u00a9 ' + link('https://www.openstreetmap.org/copyright', 'OpenStreetMap') + ' contributors, under the Open Database Licence. Satellite and Simple maps are powered by ' +
+      link('https://www.esri.com', 'Esri') + ', with data from Esri, Maxar, Earthstar Geographics, HERE, Garmin and OpenStreetMap contributors.</p>' +
+      '<h3>Weather</h3><p>' + link('https://open-meteo.com/', 'Weather data by Open-Meteo.com') + ', under ' + link('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0') + '. We round the numbers and describe conditions in words.</p></div>';
   }
   function hubFeedback(kind) {
     var idea = kind === 'idea', back = HUBBACK.replace('"main"', '"support"').replace('Profile', 'Support');

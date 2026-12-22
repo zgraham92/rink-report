@@ -578,6 +578,22 @@ dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2
 #evform textarea { min-height: 80px; }
 .repc a.rn.sm { font: 700 1.1rem/1.15 var(--display); color: var(--tx); text-decoration: none; }
 
+/* Privacy policy, terms of use and open-source licences: plain reading pages. */
+.docbody { padding-bottom: 40px; }
+.docbody::after { content: none; }
+.doc { max-width: 680px; margin: 0 auto; padding: 18px 18px 0; }
+.doc h1 { font-family: var(--display); font-size: 2rem; margin: 8px 0 4px; }
+.doc h2 { font-family: var(--display); font-size: 1.3rem; margin: 26px 0 6px; }
+.doc p, .doc li { line-height: 1.55; }
+.doc ul { padding-left: 1.2em; }
+.doc a { color: var(--ac); }
+.doc pre { white-space: pre-wrap; overflow-wrap: anywhere; font: .8rem/1.5 var(--body); color: var(--mu); }
+
+/* "Legal" in the profile panel. */
+a.mrow { text-decoration: none; }
+.legal h3 { font: 700 1.15rem/1.2 var(--display); margin: 20px 0 4px; }
+.legal p { margin: 0 0 8px; font-size: .92rem; line-height: 1.5; }
+
 /* Touch: every tap target reaches about 44px, links grow an invisible hit area,
    and buttons and cards give a quick press response. */
 .linkbtn, .ratebtn, .back, .hback { position: relative; }
