@@ -2269,16 +2269,16 @@
     var st = state(s, t);
     var status = st === 'on' ? 'On now, ends in ' + until(s.em - t.min) : (s.d === t.date && st === 'later' ? 'Starts in ' + until(s.sm - t.min) : '');
     document.getElementById('sheet-body').innerHTML =
-      '<p class="muted small" style="margin:0">' + esc(KIND[s.a.kind]) + '</p>' +
-      '<h2 id="sheet-title" style="margin:2px 0 0">' + esc(cleanName(s.a.name)) + '</h2>' +
+      '<div class="sesstop"><div><p class="muted small" style="margin:0">' + esc(KIND[s.a.kind]) + '</p>' +
+      '<h2 id="sheet-title" style="margin:2px 0 0">' + esc(cleanName(s.a.name)) + '</h2></div>' +
+      '<button type="button" class="xbtn" data-act="closesheet" aria-label="Close">\u00d7</button></div>' +
       '<p class="when">' + esc(dayName(s.d, t.date)) + ', ' + fmtRange(s.s, s.e) + '</p>' +
       (status ? '<p style="margin:0 0 6px"><span class="badge ' + (st === 'on' ? 'on' : 'soon') + '">' + status + '</span></p>' : '') +
       '<div class="tg">' + tags.map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('') + '</div>' +
       (s.a.unsup ? '<p class="muted small">Unsupervised: no City staff supervise this session.</p>' : '') +
       '<p style="margin:14px 0 0"><a href="#rink-' + encodeURIComponent(r.id) + '" data-act="closesheet"><b>' + esc(r.name) + '</b></a><br><span class="muted">' + esc(r.address || '') + (distOf(r) != null ? ', ' + fmtKm(distOf(r)) + ' away' : '') + '</span></p>' +
       '<div class="btnrow"><a class="btn pri" href="' + directions(r) + '" target="_blank" rel="noopener">Directions</a>' +
-      '<a class="btn" href="' + cityPage(r) + '" target="_blank" rel="noopener">City page</a>' +
-      '<button type="button" class="btn" data-act="closesheet">Close</button></div>' +
+      '<a class="btn" href="' + cityPage(r) + '" target="_blank" rel="noopener">City page</a></div>' +
       (signinOn && SB_URL && sessWindow(s, t) != null ? '<section class="sessreps"><div id="sessreps" data-rink="' + esc(r.id) + '" data-i="' + s.i + '"><p class="muted small">Loading reports\u2026</p></div></section>' : '');
     showSheet();
     if (document.getElementById('sessreps')) loadReports(r.id);
