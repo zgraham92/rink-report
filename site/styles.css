@@ -332,6 +332,8 @@ dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2
 .repact { margin-top: 2px; }
 .repact .linkbtn { padding: 4px 0; font-size: .82rem; }
 .mutedbtn { color: var(--mu); }
+.repact .linkbtn + .linkbtn { margin-left: 18px; }
+.blkrow { grid-template-columns: auto minmax(0, 1fr) auto; }
 .repg { margin-bottom: 12px; }
 .repg .chip { padding: 8px 14px; }
 #repnote { min-height: 80px; }

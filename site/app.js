@@ -16,6 +16,7 @@
     chat: icon('<path d="M4.5 5.5h15v10.5H10l-5.5 4z"/>'),
     warn: icon('<path d="M12 4.5l8.5 15h-17z"/><path d="M12 10v4.2M12 17v.3"/>'),
     edit: icon('<path d="M4.5 19.5h4l10-10-4-4-10 10z"/><path d="M13 7l4 4"/>'),
+    block: icon('<circle cx="12" cy="12" r="8"/><path d="M6.4 6.4l11.2 11.2"/>'),
     doc: icon('<path d="M6 3.8h8l4 4v12.4H6z"/><path d="M14 3.8v4h4M9 12h6M9 15.5h6"/>'),
     lock: icon('<rect x="5.5" y="10.5" width="13" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>'),
     code: icon('<path d="M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5"/>')
@@ -213,9 +214,9 @@
     applySignin();
     // Only signing out unlinks this device; an expired sign-in keeps the link so the newer copy still wins later.
     if (event === 'SIGNED_OUT') { linked = null; store.set('rr:linked', null); }
-    if (!user) { me = null; myPhotoUrl = null; acctView = 'main'; applySignin(); refreshAcct(); return; }
+    if (!user) { me = null; blocks = []; myPhotoUrl = null; acctView = 'main'; applySignin(); refreshAcct(); return; }
     // Guests (anonymous sign-in) keep their profiles on this phone only.
-    if (before !== user.id) { me = null; if (!user.is_anonymous) pull(); loadMe(); }
+    if (before !== user.id) { me = null; if (!user.is_anonymous) pull(); loadMe(); loadBlocks().then(function () { if (blocks.length) reloadPosts(); }); }
   }
   function copyProfile(p) { return { id: p.id, name: p.name, age: null, favs: (p.favs || []).slice(), kinds: (p.kinds || []).slice(), ages: (p.ages || []).slice() }; }
   function mergeProfiles(remote, local) {
@@ -777,7 +778,7 @@
       tagChips(r, extra) + (r.note ? '<p class="repnote">' + esc(r.note) + '</p>' : '') +
       (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener"><img class="rphoto" src="' + esc(url) + '" alt="Photo from this report" loading="lazy"></a>' : '') +
       '<div class="repact">' + (mine ? '<button type="button" class="linkbtn" data-act="repdel" data-id="' + r.id + '">Delete</button>'
-        : '<button type="button" class="linkbtn mutedbtn" data-act="flag" data-id="' + r.id + '">Flag</button>') + '</div></div></div>';
+        : '<button type="button" class="linkbtn mutedbtn" data-act="flag" data-id="' + r.id + '">Flag</button>' + blockBtn('report', r.id, p.username)) + '</div></div></div>';
   }
   // Listens on the file picker itself, so a photo chosen while the screen redraws isn't lost.
   function bindFile(id, fn) {
@@ -921,6 +922,51 @@
     sb.rpc('flag_report', { p_id: +btn.dataset.id }).then(function (res) {
       btn.outerHTML = '<span class="muted small">' + (res.error ? esc(res.error.message) : 'Flagged. Thanks for letting us know.') + '</span>';
     });
+  }
+  // Blocking someone hides their reports and reviews from the person who blocked them (supabase/09_blocks.sql).
+  // The database leaves them out, so everything on screen is simply loaded again. The other person isn't told.
+  var blocks = [];
+  function blockBtn(kind, id, name) {
+    return ' <button type="button" class="linkbtn mutedbtn" data-act="block" data-v="' + kind + '" data-id="' + id + '" data-n="' + esc(name || 'this skater') + '">Block</button>';
+  }
+  function loadBlocks() {
+    if (!sb || !user) { blocks = []; return Promise.resolve(); }
+    return sb.rpc('my_blocks').then(function (res) {
+      blocks = (!res.error && res.data) || [];
+      if (hubOpen() && (hubView === 'main' || hubView === 'blocks')) drawHub();
+    });
+  }
+  function blockErr(m) { return /block_author|unblock_player|schema cache/i.test(m) ? 'Blocking isn\u2019t switched on yet. Please try again later.' : m; }
+  function reloadPosts() {
+    repCache = {}; revCache = {};
+    loadLive(true);
+    var box = document.getElementById('sessreps'), rl = document.getElementById('revlist');
+    if (box) loadReports(box.dataset.rink, true);
+    if (rl) loadReviews(rl.dataset.rink, true);
+  }
+  function blockAuthor(btn) {
+    if (!user) { openAccount(); return; }
+    var name = btn.dataset.n;
+    if (!confirm('Block ' + name + '? You won\u2019t see their reports or reviews any more, and they won\u2019t be told. You can unblock them in your profile.')) return;
+    btn.disabled = true;
+    sb.rpc('block_author', { p_kind: btn.dataset.v, p_id: +btn.dataset.id }).then(function (res) {
+      if (res.error) { btn.disabled = false; toast(blockErr(res.error.message)); return; }
+      loadBlocks(); reloadPosts();
+    }, function (err) { btn.disabled = false; toast(errText(err)); });
+  }
+  function unblock(btn) {
+    btn.disabled = true;
+    sb.rpc('unblock_player', { p_user: btn.dataset.id }).then(function (res) {
+      if (res.error) { btn.disabled = false; toast(blockErr(res.error.message)); return; }
+      blocks = blocks.filter(function (x) { return x.id !== btn.dataset.id; }); drawHub(); reloadPosts();
+    }, function (err) { btn.disabled = false; toast(errText(err)); });
+  }
+  function hubBlocks() {
+    return HUBBACK + '<h2 id="sheet-title">Blocked people</h2>' + (blocks.length ?
+      '<p class="muted small" style="margin:2px 0 12px">You don\u2019t see their reports or reviews. They aren\u2019t told.</p><div class="list">' + blocks.map(function (x) {
+        return '<div class="rrow blkrow"><div class="repav sm">' + Avatar.svg(x.avatar) + '</div>' + '<div>' + whoName(x) + '</div>' +
+          '<button type="button" class="btn small" data-act="unblock" data-id="' + esc(x.id) + '" aria-label="Unblock ' + esc(x.username) + '">Unblock</button></div>';
+      }).join('') + '</div>' : '<p>You haven\u2019t blocked anyone.</p>');
   }
   function deleteReport(btn) {
     if (!confirm('Delete your report?')) return;
@@ -1208,7 +1254,7 @@
       ((x.highlights || []).length || extra.length ? '<div class="rts">' + extra.join('') + (x.highlights || []).filter(function (k) { return HL[k]; }).map(function (k) { return '<span class="rt">' + esc(HL[k]) + '</span>'; }).join('') + '</div>' : '') +
       (x.body ? '<p class="repnote">' + esc(x.body) + '</p>' : '') +
       '<div class="repact">' + (x.mine ? '<button type="button" class="linkbtn" data-act="revwrite" data-id="' + esc(rink) + '">Edit</button>'
-        : '<button type="button" class="linkbtn mutedbtn" data-act="rvflag" data-id="' + x.id + '">Flag</button>') + '</div></div></div>';
+        : '<button type="button" class="linkbtn mutedbtn" data-act="rvflag" data-id="' + x.id + '">Flag</button>' + blockBtn('review', x.id, x.username)) + '</div></div></div>';
   }
   function openReviewForm(id) {
     needPlayer(function () {
@@ -1928,7 +1974,7 @@
     if (!el) return;
     var v = hubView;
     el.innerHTML = v === 'rinks' ? hubRinks() : (v === 'prefs' || v === 'new') ? hubPrefs(v === 'new') :
-      (v === 'idea' || v === 'problem') ? hubFeedback(v) : v === 'support' ? hubSupport() : v === 'legal' ? hubLegal() : v === 'inbox' ? hubInbox() : v === 'remind' && NATIVE ? hubRemind() : hubMain();
+      (v === 'idea' || v === 'problem') ? hubFeedback(v) : v === 'support' ? hubSupport() : v === 'legal' ? hubLegal() : v === 'blocks' ? hubBlocks() : v === 'inbox' ? hubInbox() : v === 'remind' && NATIVE ? hubRemind() : hubMain();
   }
   var HUBBACK = '<button type="button" class="hback" data-act="hub" data-v="main">\u2039 Profile</button>';
   function initial(name) { return esc((Array.from(name || '?')[0] || '?').toUpperCase()); }
@@ -1953,6 +1999,7 @@
       (signinOn && SB_URL ? remindRow() : '') +
       (signinOn && !user ? mrow('account', '', ICON.person, 'Sign in', 'Earn icebucks, build an avatar and send rink reports, or continue as a guest') : '') +
       (signinOn && guest ? mrow('account', '', ICON.person, 'Sign in or create an account', 'Sign in to earn icebucks, build an avatar and more') : '') +
+      (user && blocks.length ? mrow('hub', 'blocks', ICON.block, 'Blocked people', blocks.length === 1 ? '1 person' : blocks.length + ' people') : '') +
       (me && me.admin ? mrow('review', '', ICON.check, 'Review reports and reviews', 'Photos, flagged reports and flagged reviews') + mrow('hub', 'inbox', ICON.inbox, 'Feedback inbox', 'Messages sent from the app') : '') +
       '</div><div class="menu">' + mrow('hub', 'support', ICON.chat, 'Support', 'Share the app, send feedback, report a problem') +
       mrow('hub', 'legal', ICON.doc, 'Legal', 'Terms, privacy policy and data credits') +
@@ -2683,6 +2730,8 @@
       case 'repsend': sendReport(); return;
       case 'repphotodel': repDraft.photo = null; if (repDraft.photoUrl) URL.revokeObjectURL(repDraft.photoUrl); repDraft.photoUrl = null; drawReportForm(); return;
       case 'flag': flagReport(b); return;
+      case 'block': blockAuthor(b); return;
+      case 'unblock': unblock(b); return;
       case 'repdel': deleteReport(b); return;
       case 'google': if (sb) signInGoogle(); return;
       case 'signout': if (sb) signOut(); return;
