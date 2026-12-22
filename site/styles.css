@@ -416,7 +416,7 @@ dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2
 
 /* Explore */
 .exhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0 10px; }
-.xchips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-top: 10px; padding-bottom: 2px; }
+.xchips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-top: 8px; padding-bottom: 2px; }
 .xchips::-webkit-scrollbar { display: none; }
 .xchips .chip { flex: none; }
 .xtools { align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }

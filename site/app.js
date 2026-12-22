@@ -102,18 +102,28 @@
   var saved = store.get('rr:filters', {});
   var F = {
     kinds: Array.isArray(saved.kinds) ? saved.kinds : [],
+    ages: Array.isArray(saved.ages) ? saved.ages : [],
     setting: saved.setting || 'any',
     sort: saved.sort || 'soon',
     q: '', day: null
   };
 
+  // Age groups people can pick (the owner asked for this). A session fits a group when it takes ages in from-to.
+  // Adults starts at 25 so "Youth" sessions the City runs for ages 13 to 24 stay out of it.
+  var AGES = {
+    kids: { short: 'Kids', name: 'Kids (12 and under)', from: 0, to: 12 },
+    youth: { short: 'Youth', name: 'Youth (13 to 17)', from: 13, to: 17 },
+    adult: { short: 'Adults', name: 'Adults (18+)', from: 25, to: 59 },
+    older: { short: '60+', name: 'Older adults (60+)', from: 60, to: 200 }
+  };
+
   // ---------- profiles ----------
-  // Each profile is one person on this device, with their own saved rinks and activities.
-  // Ages are no longer asked for (the owner dropped them), so any age saved earlier is cleared.
+  // Each profile is one person on this device, with their own saved rinks, activities and age groups to show.
+  // A person's own age is not asked for (the owner dropped that), so any age saved earlier is cleared.
   // Kept in this browser only: there are no accounts.
   var profiles = store.get('rr:profiles', null);
   if (!Array.isArray(profiles) || !profiles.length) {
-    profiles = [{ id: 'p1', name: 'Me', age: null, favs: store.get('rr:favs', []), kinds: F.kinds.slice() }];
+    profiles = [{ id: 'p1', name: 'Me', age: null, favs: store.get('rr:favs', []), kinds: F.kinds.slice(), ages: F.ages.slice() }];
   }
   profiles.forEach(function (p) { p.age = null; });
   var curId = store.get('rr:profile', profiles[0].id);
@@ -129,6 +139,7 @@
     favs = (Array.isArray(p.favs) ? p.favs : []).slice();
     if (rinkList.length) favs = favs.filter(function (x) { return rinks[x]; });
     F.kinds = (Array.isArray(p.kinds) ? p.kinds : []).slice();
+    F.ages = (Array.isArray(p.ages) ? p.ages : []).filter(function (g) { return AGES[g]; });
   }
   function saveProfiles() {
     store.set('rr:profiles', profiles); store.set('rr:profile', curId); store.set('rr:pmod', Date.now());
@@ -206,7 +217,7 @@
     // Guests (anonymous sign-in) keep their profiles on this phone only.
     if (before !== user.id) { me = null; if (!user.is_anonymous) pull(); loadMe(); }
   }
-  function copyProfile(p) { return { id: p.id, name: p.name, age: null, favs: (p.favs || []).slice(), kinds: (p.kinds || []).slice() }; }
+  function copyProfile(p) { return { id: p.id, name: p.name, age: null, favs: (p.favs || []).slice(), kinds: (p.kinds || []).slice(), ages: (p.ages || []).slice() }; }
   function mergeProfiles(remote, local) {
     // First sign-in on this device: keep the account's profiles and add this phone's, joining saved rinks.
     var out = remote.map(copyProfile);
@@ -214,7 +225,7 @@
       var same = out.filter(function (x) { return x.id === p.id; })[0];
       if (!same) { out.push(copyProfile(p)); return; }
       (p.favs || []).forEach(function (id) { if (same.favs.indexOf(id) === -1) same.favs.push(id); });
-      if (same.age == null && p.age != null) same.age = p.age;
+      if (!same.ages.length) same.ages = (p.ages || []).slice();
     });
     return out;
   }
@@ -1370,8 +1381,8 @@
   }
 
   function saveFilters() {
-    store.set('rr:filters', { kinds: F.kinds, setting: F.setting, sort: F.sort });
-    profile().kinds = F.kinds.slice(); saveProfiles();
+    store.set('rr:filters', { kinds: F.kinds, ages: F.ages, setting: F.setting, sort: F.sort });
+    profile().kinds = F.kinds.slice(); profile().ages = F.ages.slice(); saveProfiles();
   }
   function isFav(id) { return favs.indexOf(id) !== -1; }
   function toggleFav(id) {
@@ -1386,19 +1397,14 @@
     if (setting === 'indoor') return r.type === 'indoor' || r.type === 'both';
     return true;
   }
+  // Sessions open to all ages fit every group.
   function ageOk(s) {
-    var a = profile().age;
-    return a == null || (a >= (s.amin || 0) && (s.amax == null || a <= s.amax));
+    return !F.ages.length || F.ages.some(function (g) { return (s.amin || 0) <= AGES[g].to && (s.amax == null || s.amax >= AGES[g].from); });
   }
-  // The activities and age of the current profile.
+  // The activities and age groups of the current profile.
   function kindOk(s) { return (!F.kinds.length || F.kinds.indexOf(s.a.kind) !== -1) && ageOk(s); }
-  function picked() { return F.kinds.length || profile().age != null; }
-  function pickNote() {
-    var a = profile().age;
-    if (F.kinds.length && a != null) return ' for the activities and age you picked';
-    if (F.kinds.length) return ' for the activities you picked';
-    return a != null ? ' for age ' + a : '';
-  }
+  function picked() { return F.kinds.length || F.ages.length; }
+  function pickNote() { return picked() ? ' for the ' + (F.kinds.length && F.ages.length ? 'activities and ages' : F.kinds.length ? 'activities' : 'ages') + ' you picked' : ''; }
   function textOk(s, q) {
     if (!q) return true;
     return (s.a.name + ' ' + s.r.name + ' ' + (s.r.address || '') + ' ' + (s.r.district || '')).toLowerCase().indexOf(q) !== -1;
@@ -1516,12 +1522,12 @@
       var sp = b.querySelector('span'); if (sp) sp.textContent = on ? 'Saved' : 'Save rink';
     });
   }
-  function prefLine(where) {
-    var k = F.kinds.map(function (x) { return KIND[x]; }), a = profile().age, bits = [];
-    if (k.length) bits.push(k.join(', '));
-    if (a != null) bits.push('open to age ' + a);
-    if (!bits.length) return '';
-    return '<p class="prefline">Showing ' + esc(bits.join(', ')) + (where || '') + '. <button type="button" class="linkbtn" data-act="hub" data-v="prefs">Change</button></p>';
+  // "kids", "kids and youth" or "kids, youth and adults"
+  function andList(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+  function prefLine() {
+    var k = F.kinds.map(function (x) { return KIND[x]; }), g = F.ages.map(function (x) { return AGES[x].short.toLowerCase(); });
+    return '<p class="prefline">Showing ' + esc((k.length ? andList(k) : 'all activities') + ' for ' + (g.length ? andList(g) : 'all ages')) +
+      '. <button type="button" class="linkbtn" data-act="hub" data-v="prefs">Change</button></p>';
   }
   // The data notice and licence line live at the bottom of the profile panel (the owner asked to take them off the screens).
   // A screen only shows a warning when the schedules are out of date.
@@ -1622,7 +1628,7 @@
     if (hv === 'mine') favs.forEach(function (id) { (byRink[id] || []).forEach(function (s) { if (kindOk(s)) marks[s.d] = 1; }); });
     h += weekStrip(day, t.date, 'homeday', marks);
     if (hv === 'all') {
-      h += '<div class="sticky"><input type="search" id="q" placeholder="Search activities or rinks" aria-label="Search activities or rinks" value="' + esc(F.q) + '" autocomplete="off">' + xChips() + '</div>' +
+      h += '<div class="sticky"><input type="search" id="q" placeholder="Search activities or rinks" aria-label="Search activities or rinks" value="' + esc(F.q) + '" autocomplete="off">' + xChips() + '</div>' + ageChips() +
         '<div class="row2 xtools">' + seg('setting', F.setting, { any: 'All', outdoor: 'Outdoor', indoor: 'Indoor' }) +
         seg('sort', F.sort, { soon: 'Soonest', close: 'Near me' }) + '</div>' +
         (locMsg ? '<p class="muted small" role="status">' + esc(locMsg) + '</p>' : '') +
@@ -1663,6 +1669,12 @@
         return '<button type="button" class="chip" data-act="xkind" data-v="' + k + '" aria-pressed="' + (F.kinds.indexOf(k) !== -1) + '">' + KSHORT[k] + '</button>';
       }).join('') + '</div>';
   }
+  function ageChips() {
+    return '<div class="chips xchips" role="group" aria-label="Ages"><button type="button" class="chip" data-act="xage" data-v="" aria-pressed="' + !F.ages.length + '">Any age</button>' +
+      Object.keys(AGES).map(function (g) {
+        return '<button type="button" class="chip" data-act="xage" data-v="' + g + '" aria-label="' + AGES[g].name + '" aria-pressed="' + (F.ages.indexOf(g) !== -1) + '">' + AGES[g].short + '</button>';
+      }).join('') + '</div>';
+  }
   function renderResults() {
     var t = now(), el = document.getElementById('results');
     if (!el) return;
@@ -1674,7 +1686,7 @@
     var shown = list.slice(0, exLimit);
     var h = '<h2 class="xh">' + (day === t.date ? 'Still to come today' : esc(longDate(day))) + ' <small>' + list.length + '</small></h2>' +
       (F.sort === 'close' && !loc ? '<p class="muted small">Turn on your location to sort by distance.</p>' : '') +
-      (shown.length ? timeline(shown, t) : '<p class="empty-line">Nothing matches. Try another day or activity.</p>') +
+      (shown.length ? timeline(shown, t) : '<p class="empty-line">Nothing matches. Try another day, activity or age.</p>') +
       (list.length > shown.length ? '<div class="btnrow"><button type="button" class="btn" data-act="more">Show more (' + (list.length - shown.length) + ' left)</button></div>' : '');
     el.innerHTML = h;
   }
@@ -1937,7 +1949,7 @@
     var kinds = F.kinds.map(function (k) { return KSHORT[k]; });
     h += '<div class="menu">' +
       mrow('hub', 'rinks', HEART, 'My rinks', favs.length ? favs.length + ' saved' : 'None saved yet') +
-      mrow('hub', 'prefs', ICON.person, 'My skater', (signed ? 'Your look \u00b7 ' : '') + (kinds.length ? kinds.join(', ') : 'All activities')) +
+      mrow('hub', 'prefs', ICON.person, 'My skater', (signed ? 'Your look \u00b7 ' : '') + (kinds.length ? kinds.join(', ') : 'All activities') + ' \u00b7 ' + (F.ages.length ? F.ages.map(function (g) { return AGES[g].short; }).join(', ') : 'All ages')) +
       (signinOn && SB_URL ? remindRow() : '') +
       (signinOn && !user ? mrow('account', '', ICON.person, 'Sign in', 'Earn icebucks, build an avatar and send rink reports, or continue as a guest') : '') +
       (signinOn && guest ? mrow('account', '', ICON.person, 'Sign in or create an account', 'Sign in to earn icebucks, build an avatar and more') : '') +
@@ -1990,19 +2002,24 @@
       '<span class="flabel">Activities to show</span><div class="chips" role="group" aria-label="Activities">' +
       Object.keys(KIND).map(function (k) {
         return '<button type="button" class="chip" data-act="pkind" data-v="' + k + '" aria-pressed="' + ((p.kinds || []).indexOf(k) !== -1) + '">' + KIND[k] + '</button>';
-      }).join('') + '</div><p class="muted small" style="margin:4px 0 0">Pick none to see everything.</p>' +
+      }).join('') + '</div><p class="muted small" style="margin:4px 0 14px">Pick none to see everything.</p>' +
+      '<span class="flabel">Ages to show</span><div class="chips" role="group" aria-label="Ages">' +
+      Object.keys(AGES).map(function (g) {
+        return '<button type="button" class="chip" data-act="pkind" data-g="1" data-v="' + g + '" aria-pressed="' + ((p.ages || []).indexOf(g) !== -1) + '">' + AGES[g].name + '</button>';
+      }).join('') + '</div><p class="muted small" style="margin:4px 0 0">Sessions open to all ages always show. Pick none to see every age.</p>' +
       '<div class="btnrow"><button type="submit" class="btn pri">' + (isNew ? 'Add' : 'Save') + '</button><button type="button" class="btn" data-act="hub" data-v="main">Cancel</button></div></form>' +
       '';
   }
   function saveProfileForm(form) {
     var name = form.dataset.new === '1' ? 'Me' : profile().name;
     var age = null;
-    var kinds = Array.prototype.map.call(form.querySelectorAll('[data-act="pkind"][aria-pressed="true"]'), function (b) { return b.dataset.v; });
+    function on(sel) { return Array.prototype.map.call(form.querySelectorAll('[data-act="pkind"]' + sel + '[aria-pressed="true"]'), function (b) { return b.dataset.v; }); }
+    var kinds = on(':not([data-g])'), groups = on('[data-g]');
     if (form.dataset.new === '1') {
-      var p = { id: 'p' + Date.now().toString(36), name: name, age: age, favs: [], kinds: kinds };
+      var p = { id: 'p' + Date.now().toString(36), name: name, age: age, favs: [], kinds: kinds, ages: groups };
       profiles.push(p); useProfile(p.id);
     } else {
-      profile().name = name; profile().age = age; F.kinds = kinds.slice(); saveFilters();
+      profile().name = name; profile().age = age; F.kinds = kinds.slice(); F.ages = groups; saveFilters();
     }
     saveProfiles(); homeDay = null; hubView = 'main'; drawHub(); sheet.scrollTop = 0; rerender();
   }
@@ -2162,11 +2179,13 @@
   }
   function schedulePane(id, t) {
     var day = rinkDay[id] || t.date, marks = {};
-    (byRink[id] || []).forEach(function (s) { marks[s.d] = 1; });
-    var list = (byDate[day] || []).filter(function (s) { return s.r.id === id; });
+    (byRink[id] || []).forEach(function (s) { if (ageOk(s)) marks[s.d] = 1; });
+    var all = (byDate[day] || []).filter(function (s) { return s.r.id === id; }), list = all.filter(ageOk);
+    var rest = all.filter(function (s) { return !ageOk(s); });
     return '<div class="schedpane">' + weekStrip(day, t.date, 'rinkday', marks) +
       '<h3 class="dayh">' + esc(day === t.date ? 'Today' : longDate(day)) + '</h3>' +
-      (list.length ? timeline(list, t, { hideRink: true, ask: true }) : '<p class="empty-line">No drop-in sessions scheduled this day.</p>') + '</div>';
+      (list.length ? timeline(list, t, { hideRink: true, ask: true }) : '<p class="empty-line">' + (rest.length ? 'Nothing for the ages you picked this day.' : 'No drop-in sessions scheduled this day.') + '</p>') +
+      (rest.length ? '<details class="more"><summary>For other ages (' + rest.length + ')</summary>' + timeline(rest, t, { hideRink: true }) + '</details>' : '') + '</div>';
   }
 
   // ---------- Session sheet ----------
@@ -2304,7 +2323,7 @@
     rinkList.forEach(function (r) {
       if (r.lat == null || !settingOk(r, F.setting)) return;
       var S = rinkStatus(r, t);
-      if (F.kinds.length && !S.n) return;
+      if (picked() && !S.n) return;
       var rep = latestRep(r.id);
       var icon = L.divIcon({
         className: 'rpin st-' + S.st + (r.type === 'indoor' ? ' in' : ''),
@@ -2566,6 +2585,14 @@
         saveFilters(); exLimit = 40;
         document.querySelectorAll('[data-act="xkind"]').forEach(function (c) {
           c.setAttribute('aria-pressed', String(c.dataset.v ? F.kinds.indexOf(c.dataset.v) !== -1 : !F.kinds.length));
+        });
+        renderResults(); return;
+      case 'xage':
+        var xa = b.dataset.v;
+        F.ages = !xa ? [] : F.ages.indexOf(xa) !== -1 ? F.ages.filter(function (g) { return g !== xa; }) : Object.keys(AGES).filter(function (g) { return g === xa || F.ages.indexOf(g) !== -1; });
+        saveFilters(); exLimit = 40;
+        document.querySelectorAll('[data-act="xage"]').forEach(function (c) {
+          c.setAttribute('aria-pressed', String(c.dataset.v ? F.ages.indexOf(c.dataset.v) !== -1 : !F.ages.length));
         });
         renderResults(); return;
       case 'rview': location.hash = b.dataset.v === 'map' ? '#map' : '#rinks'; return;
