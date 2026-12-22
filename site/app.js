@@ -310,7 +310,7 @@
         '<p class="muted small" style="margin:6px 0 0">No account needed: guests can send rink reports and write reviews. They show as a name like Guest48213, and don\u2019t earn icebucks or get an avatar.</p>' +
         '<p class="muted small" style="margin-top:14px">Signing in lets you send rink reports, earn icebucks and build your avatar. Your account stores your email and your profiles (names, activities and saved rinks). Without signing in, everything stays on this device.</p>';
     }
-    if (!NATIVE) h += '<p class="small" style="margin-top:14px"><span class="muted">Sign-in is being tested, so only you can see it.</span> <button type="button" class="linkbtn" data-act="signinoff">Hide it on this device</button></p>';
+    if (!NATIVE && !user) h += '<p class="small" style="margin-top:14px"><span class="muted">Sign-in is being tested, so only you can see it.</span> <button type="button" class="linkbtn" data-act="signinoff">Hide it on this device</button></p>';
     el.innerHTML = h;
   }
   var GLOGO = '<svg viewBox="0 0 48 48" aria-hidden="true" width="18" height="18"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
@@ -350,8 +350,7 @@
     if (!me || !me.username) return h + '<p class="muted">Loading\u2026</p>';
     return h + '<p>Your rink reports and reviews show as <b>' + esc(me.username) + '</b> ' + '<span class="gtag">Guest</span>. Guests don\u2019t earn icebucks or get an avatar.</p>' +
       '<p class="muted small">Want your own username, an avatar and icebucks? Sign in with ' + (NATIVE ? 'your email' : 'Google or your email') + '. Anything you sent as a guest stays up under your guest name, but you won\u2019t be able to change it after you sign in.</p>' +
-      '<div class="btnrow"><button type="button" class="btn pri" data-act="guestout">Sign in or create an account</button><button type="button" class="btn" data-act="closesheet">Close</button></div>' +
-      '<p class="small" style="margin-top:14px"><button type="button" class="linkbtn" data-act="pview" data-v="delete">Delete my guest account</button></p>';
+      '<div class="btnrow"><button type="button" class="btn pri" data-act="guestout">Sign in or create an account</button><button type="button" class="btn" data-act="closesheet">Close</button></div>';
   }
   function verifyCode() {
     var input = document.getElementById('acode'), btn = document.querySelector('#cform button[type=submit]');
@@ -367,12 +366,12 @@
   // ---------- Deleting an account (the app stores require a way to do this inside the app) ----------
   function renderDelete(msg) {
     var guest = isGuest();
-    return '<button type="button" class="hback" data-act="pview" data-v="main">\u2039 Account</button>' +
+    return HUBBACK +
       '<h2 id="sheet-title" style="margin:0 0 10px">Delete your ' + (guest ? 'guest ' : '') + 'account</h2>' + msg + warn(profMsg) +
       '<p>This deletes your account for good: ' + (guest ? 'your guest name and' : 'your username, icebucks, avatar and items, the profiles and saved rinks stored in your account, and') +
       ' every rink report, photo and review you sent. It can\u2019t be undone.</p>' +
       '<p class="muted small">Your profile and saved rinks stay on this phone. Feedback you sent stays, without your account on it.</p>' +
-      '<div class="btnrow"><button type="button" class="btn pri" data-act="acctdelete">Delete my account</button><button type="button" class="btn" data-act="pview" data-v="main">Cancel</button></div>';
+      '<div class="btnrow"><button type="button" class="btn pri" data-act="acctdelete">Delete my account</button><button type="button" class="btn" data-act="hub" data-v="main">Cancel</button></div>';
   }
   function deleteAccount() {
     var b = document.querySelector('[data-act="acctdelete"]');
@@ -396,7 +395,10 @@
   }
   function signOut() {
     // Profiles stay on this device; they just stop being saved to the account.
-    sb.auth.signOut().then(function () { acctMsg = ''; acctSent = ''; renderAcct(); });
+    sb.auth.signOut().then(function () {
+      acctMsg = ''; acctSent = ''; renderAcct();
+      if (hubOpen()) { hubNote = 'You\u2019re signed out. Your profile and saved rinks are still on this phone.'; drawHub(); sheet.scrollTop = 0; }
+    });
   }
 
   // ---------- Player profile: username, avatar, icebucks and a private photo ----------
@@ -449,27 +451,30 @@
     if (acctView === 'avatar') { draft = Avatar.norm(me && me.avatar); draftTab = draftTab || 'face'; }
     if (acctView === 'photo') loadMyPhoto();
     profMsg = '';
-    if (acctOpen()) { renderAcct(); sheet.scrollTop = 0; } else openAccount();
+    if (acctOpen()) renderAcct(); else openAccount();
+    sheet.scrollTop = 0;
   }
   function renderProfile(msg) {
     if (acctView === 'avatar' && me && me.username) return renderAvatarEditor();
     if (acctView === 'photo') return renderPhotoView();
-    var h = '<h2 id="sheet-title" style="margin:0 0 10px">Icebucks and account</h2>' + msg + warn(profMsg);
+    // The owner wants this page to be only about icebucks: sign-out and "Delete my account" sit at the bottom of the profile (hubMain).
+    var naming = !!me && (!me.username || acctView === 'name');
+    var h = (acctView === 'name' ? HUBBACK.replace('"main"', '"prefs"').replace('Profile', 'My skater') : '') +
+      '<h2 id="sheet-title" style="margin:0 0 10px">' + (!naming ? 'Icebucks' : me.username ? 'Edit username' : 'Pick a username') + '</h2>' + (me ? '' : msg) + warn(profMsg);
     if (!me) return h + '<p class="muted">Loading\u2026</p>';
     h += '<div class="phead"><div class="pav">' + Avatar.svg(me.avatar, { label: 'Your avatar' }) + '</div><div>' +
       (me.username ? '<div class="uname">' + esc(me.username) + '</div>' : '<div class="uname muted">No username yet</div>') +
       '<div class="bal">' + ibs(me.icebucks) + ' icebucks</div></div></div>';
-    if (!me.username || acctView === 'name') {
+    if (naming) {
       h += '<form id="uform" class="panel" style="margin-top:12px"><label class="flabel" for="uname">' + (me.username ? 'New username' : 'Pick a username') + '</label>' +
         '<input type="text" id="uname" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(me.username || '') + '" placeholder="For example: ShinnyKing19">' +
         '<p class="muted small" style="margin:4px 0 0">3 to 20 letters or numbers; dots and underscores are OK. Others see it next to your rink reports, so keep it friendly.' +
         (me.username ? '' : ' You get ' + rv('welcome') + ' icebucks to start.') + '</p>' +
-        '<div class="btnrow"><button type="submit" class="btn pri">Save username</button>' + (me.username ? '<button type="button" class="btn" data-act="pview" data-v="main">Cancel</button>' : '') + '</div></form>';
+        '<div class="btnrow"><button type="submit" class="btn pri">Save username</button>' + (me.username ? '<button type="button" class="btn" data-act="hub" data-v="prefs">Cancel</button>' : '') + '</div></form>';
+      if (me.username) return h;
     } else {
-      h += '<div class="btnrow"><button type="button" class="btn pri" data-act="pview" data-v="avatar">Change my look</button>' +
-        '<button type="button" class="btn" data-act="pview" data-v="name">Edit username</button></div>';
+      h += '<div class="btnrow"><button type="button" class="btn pri" data-act="pview" data-v="avatar">Change my look</button></div>';
     }
-    if (me.admin) h += '<div class="btnrow"><button type="button" class="btn" data-act="review">Review reports, photos and reviews</button></div>';
     h += '<h3 style="margin-top:18px">Earn icebucks</h3><ul class="earn">' +
       '<li><span>Send a rink report</span>' + ibs('+' + rv('quick_report')) + '</li>' +
       '<li><span>Add a note of 20 or more characters</span>' + ibs('+' + rv('note')) + '</li>' +
@@ -477,9 +482,6 @@
       '<li><span>Your photo gets approved</span>' + ibs('+' + rv('photo_approved')) + '</li>' +
       '<li><span>Your first review of a rink</span>' + ibs('+' + rv('first_review')) + '</li></ul>' +
       '<p class="muted small" style="margin:4px 0 0">Up to ' + rv('daily_cap') + ' icebucks a day from reports. Spend them on your look.</p>';
-    h += '<p class="small" style="margin-top:16px">Signed in as <b>' + esc(user.email || 'you') + '</b>. Your profiles and saved rinks are saved to your account.</p>' +
-      '<div class="btnrow"><button type="button" class="btn" data-act="signout">Sign out</button><button type="button" class="btn" data-act="closesheet">Close</button></div>' +
-      '<p class="small" style="margin-top:14px"><button type="button" class="linkbtn" data-act="pview" data-v="delete">Delete my account</button></p>';
     return h;
   }
   function saveUsername() {
@@ -487,7 +489,11 @@
     btn.disabled = true; btn.textContent = 'Saving\u2026';
     sb.rpc('set_username', { p_name: input.value.trim() }).then(function (res) {
       if (res.error) profMsg = res.error.message;
-      else { setMe(res.data); profMsg = ''; acctView = 'main'; }
+      else {
+        var had = me && me.username;
+        setMe(res.data); profMsg = ''; acctView = 'main';
+        if (had) { openHub('prefs'); return; }
+      }
       renderAcct();
     }, function (err) { profMsg = errText(err); renderAcct(); });
   }
@@ -1989,7 +1995,7 @@
       '<div class="hubname"><h2 id="sheet-title">' + esc(shownName()) + '</h2>' +
       '<p class="muted small">' + (signed ? ibs(me.icebucks) + ' icebucks' : guest ? 'Guest' + (me && me.username ? ' \u00b7 shows as ' + esc(me.username) : '') : (user ? 'Signed in' : 'Saved on this phone')) + '</p></div>' +
       '<button type="button" class="xbtn" data-act="closesheet" aria-label="Close">\u00d7</button></div>' +
-      warn(hubMsg) + (hubNote ? '<p class="note" role="status">' + esc(hubNote) + '</p>' : '');
+      warn(hubMsg) + warn(user && !/^Loading/.test(acctMsg) ? acctMsg : '') + (hubNote ? '<p class="note" role="status">' + esc(hubNote) + '</p>' : '');
     // One profile per phone (the owner removed the Who\u2019s skating list and + Add someone). Phones that already had
     // several keep them stored, on the one that was in use.
     var kinds = F.kinds.map(function (k) { return KSHORT[k]; });
@@ -2003,7 +2009,13 @@
       (me && me.admin ? mrow('review', '', ICON.check, 'Review reports and reviews', 'Photos, flagged reports and flagged reviews') + mrow('hub', 'inbox', ICON.inbox, 'Feedback inbox', 'Messages sent from the app') : '') +
       '</div><div class="menu">' + mrow('hub', 'support', ICON.chat, 'Support', 'Share the app, send feedback, report a problem') +
       mrow('hub', 'legal', ICON.doc, 'Legal', 'Terms, privacy policy and data credits') +
-      '</div><p class="muted small hubfoot">Your profiles and saved rinks are kept on this phone' + (signed ? ' and in your account' : '') + '.</p>';
+      '</div><p class="muted small hubfoot">' + (signed && user.email ? 'Signed in as <b>' + esc(user.email) + '</b>. ' : '') +
+      'Your profiles and saved rinks are kept on this phone' + (signed ? ' and in your account' : '') + '.</p>';
+    // Last on the page, at the owner's request. Guests leave through "Sign in or create an account" above.
+    if (user && sb) {
+      h += (guest ? '' : '<div class="btnrow"><button type="button" class="btn" data-act="signout">Sign out</button><button type="button" class="btn" data-act="closesheet">Close</button></div>') +
+        '<p class="small hubdel"><button type="button" class="linkbtn" data-act="pview" data-v="delete">Delete my ' + (guest ? 'guest ' : '') + 'account</button></p>';
+    }
     return h;
   }
   function pickRow(r) {
@@ -2038,7 +2050,7 @@
       '<div class="uname">' + esc(me.username) + '</div><div class="bal">' + ibs(me.icebucks) + ' icebucks</div></div></div>' +
       '<div class="btnrow"><button type="button" class="btn pri" data-act="pview" data-v="avatar">Change my look</button>' +
       '<button type="button" class="btn" data-act="pview" data-v="name">Edit username</button>' +
-      '<button type="button" class="btn" data-act="account">Icebucks and sign-out</button></div>' +
+      '<button type="button" class="btn" data-act="account">Icebucks</button></div>' +
       '<div style="height:14px"></div>';
   }
   function hubPrefs(isNew) {
