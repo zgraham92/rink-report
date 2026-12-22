@@ -7,21 +7,12 @@
 <meta name="description" content="What Rink Report collects, why, and how to delete your account.">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="stylesheet" href="styles.css">
-<style>
-  body { padding-bottom: 40px; }
-  .doc { max-width: 680px; margin: 0 auto; padding: 18px 18px 0; }
-  .doc h1 { font-family: var(--display); font-size: 2rem; margin: 8px 0 4px; }
-  .doc h2 { font-family: var(--display); font-size: 1.3rem; margin: 26px 0 6px; }
-  .doc p, .doc li { line-height: 1.55; }
-  .doc ul { padding-left: 1.2em; }
-  .doc a { color: var(--ac); }
-</style>
 </head>
-<body>
+<body class="docbody">
 <main class="doc">
 <p><a href="./#home">‹ Rink Report</a></p>
 <h1>Privacy policy</h1>
-<p class="muted">Rink Report for the web, iPhone and Android. Last updated December 20, 2026.</p>
+<p class="muted">Rink Report for the web, iPhone and Android. Last updated December 21, 2026.</p>
 
 <p>Rink Report shows drop-in skating schedules at the City of Toronto's rinks, and lets skaters share what the ice is like right now. It is made by an independent developer and is not affiliated with the City of Toronto. This page explains what the app keeps about you and how to delete it.</p>
 
@@ -58,9 +49,10 @@
 
 <h2>Services the app uses</h2>
 <ul>
-  <li><b>Supabase</b> stores accounts, reports, reviews, photos and feedback, and sends sign-in emails.</li>
+  <li><b>Supabase</b> stores accounts, reports, reviews, photos and feedback.</li>
+  <li><b>Brevo</b> delivers sign-in emails, so it sees the email address you sign in with.</li>
   <li><b>GitHub Pages</b> hosts the website and the schedule files.</li>
-  <li><b>OpenStreetMap</b> and <b>Esri</b> provide map tiles, <b>Open-Meteo</b> the weather, and <b>jsDelivr</b> the sign-in code library. Like any website, these see your device's IP address when they send you their files; they do not get your account details.</li>
+  <li><b>OpenStreetMap</b> and <b>Esri</b> provide map tiles, <b>Open-Meteo</b> the weather, and <b>jsDelivr</b> and <b>unpkg</b> the code for sign-in and the map. Like any website, these see your device's IP address when they send you their files; they do not get your account details.</li>
 </ul>
 <p>Schedules, closures and City events come from City of Toronto Open Data and the City's website. The app does not send the City anything about you. "Tell 311" opens your own email app, phone or the City's form; you choose what to send.</p>
 
