@@ -45,6 +45,7 @@ html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0; background: var(--bg); color: var(--tx);
   font: 16px/1.45 var(--body);
+  overflow-wrap: break-word; /* long links, emails and names wrap instead of widening the page */
   padding-bottom: calc(var(--tabh) + 30px + env(safe-area-inset-bottom, 0px));
 }
 a { color: var(--ac); }
@@ -230,6 +231,16 @@ details.more summary { cursor: pointer; font-weight: 600; color: var(--mu); padd
 .leaflet-popup-content b { font-family: var(--display); font-size: 1.15rem; }
 .leaflet-popup-content .pp { margin: 6px 0 0; }
 .leaflet-popup-content .badge { font-family: var(--body); }
+.leaflet-popup-content.leaflet-popup-scrolled { border: 0; overscroll-behavior: contain; }
+.leaflet-popup-content .ppact { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; position: sticky; bottom: 0; z-index: 1; margin-top: 6px; padding-top: 6px; background: var(--card); }
+.leaflet-popup-scrolled .ppact { border-top: 1px solid var(--ln); }
+.leaflet-popup-content .ppact .savebtn { font-size: .84rem; }
+.leaflet-popup-content .ib { z-index: auto; } /* Leaflet lifts pictures inside the map above everything around them */
+/* Pop-ups follow dark mode like everything else (Leaflet's own are always white). */
+#map .leaflet-popup-content-wrapper, #map .leaflet-popup-tip { background: var(--card); color: var(--tx); }
+#map .leaflet-popup-content a, #map .mapbox a { color: var(--ac); }
+/* While a pop-up is open on a phone, the colour key and zoom buttons step aside so they don't cover it. */
+@media (max-width: 639px) { .popped .legend, .popped .leaflet-control-zoom { display: none; } }
 /* Map pins: colour says what's on (red now, green later today, blue another day); round is outdoor, square is indoor. */
 .rpin { --pc: #8a9aa6; }
 .rpin.st-on, .lg.st-on { --pc: var(--hi); }
@@ -257,6 +268,7 @@ details.more summary { cursor: pointer; font-weight: 600; color: var(--mu); padd
 .wx button b { font-family: var(--display); font-size: 1.15rem; margin-right: 2px; }
 .wxmore { padding: 0 10px 8px; max-width: 210px; }
 .wxmore a { white-space: nowrap; }
+@media (max-width: 349px) { .wxmore { max-width: 176px; } }
 
 /* Session sheet */
 dialog#sheet {
@@ -326,7 +338,7 @@ dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2
 .schedh { margin-top: 22px; }
 .repav { width: 40px; height: 40px; border-radius: 50%; overflow: hidden; }
 .repby b { font-weight: 600; }
-.repnote { margin: 6px 0 0; overflow-wrap: anywhere; }
+.repnote { margin: 6px 0 0; overflow-wrap: anywhere; white-space: pre-line; }
 .rphoto { display: block; margin-top: 8px; max-width: 100%; max-height: 220px; border-radius: 8px; border: 1px solid var(--ln); }
 .rphoto.big { max-height: 360px; }
 .repact { margin-top: 2px; }
@@ -384,8 +396,8 @@ dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2
 .tl.on .tlc { border: 2px solid var(--ac); padding: 11px 13px; }
 @media (hover: hover) { .tl:hover .tlc { border-color: var(--ac); } }
 .tl.past { opacity: .6; }
-.tlh { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.tlh b { font: 700 1.2rem/1.15 var(--display); }
+.tlh { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.tlh b { flex: 1 1 7rem; min-width: 0; font: 700 1.2rem/1.15 var(--display); }
 .pill { flex: none; font-size: .78rem; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--chip); color: var(--tx); white-space: nowrap; }
 .tlr { display: block; color: var(--mu); margin-top: 2px; }
 .tls { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 10px; margin-top: 8px; font-size: .88rem; font-weight: 600; color: var(--mu); }
@@ -510,6 +522,7 @@ dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2
 .revbig b { display: block; font: 700 3rem/1 var(--display); margin-bottom: 4px; }
 .revbig small { display: block; color: var(--mu); font-size: .8rem; margin-top: 4px; }
 .revdist { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 4px 8px; align-items: center; font-size: .76rem; color: var(--mu); }
+.revdist small { grid-column: 2; }
 .revdist i { display: block; height: 7px; border-radius: 4px; background: var(--chip); overflow: hidden; }
 .revdist i b { display: block; height: 100%; background: var(--hi); }
 .says { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 12px; }
@@ -521,6 +534,7 @@ dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2
 .revby { display: flex; justify-content: space-between; gap: 8px; font-size: .82rem; color: var(--mu); margin-bottom: 3px; }
 .revby b { color: var(--tx); font-weight: 600; }
 .revby .who { min-width: 0; }
+.revby .who + span { flex: none; }
 .ubal { font-size: .78rem; color: var(--tx); margin-left: 2px; }
 .ubal .ibs { font-weight: 600; }
 .gtag { display: inline-block; font-size: .7rem; font-weight: 700; line-height: 1.5; padding: 0 6px; border-radius: 6px; background: var(--tint); color: var(--mu); vertical-align: 1px; }
@@ -567,7 +581,7 @@ dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2
 .evt { font: 700 1.25rem/1.15 var(--display); overflow-wrap: anywhere; }
 .evw { color: var(--mu); font-size: .88rem; }
 .evp { font-weight: 600; font-size: .92rem; }
-.evx { margin: 4px 0 0; overflow-wrap: anywhere; }
+.evx { margin: 4px 0 0; overflow-wrap: anywhere; white-space: pre-line; }
 .evact { display: flex; gap: 14px; align-items: center; margin-top: 4px; font-weight: 600; font-size: .9rem; }
 .evact .linkbtn { padding: 0; }
 .evtags { margin: 3px 0 1px; }

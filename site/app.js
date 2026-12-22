@@ -404,12 +404,13 @@
   // ---------- Player profile: username, avatar, icebucks and a private photo ----------
   var me = null, rewardsCfg = null, acctView = 'main', draft = null, draftTab = 'face', myPhotoUrl = null, profMsg = '';
   var IB = '<svg class="ib" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="#bfe6ff" stroke="#3a8fd0" stroke-width="1.3"/><path d="M4.6 5.4 L7.6 4.3" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>';
-  function ibs(n) { return '<span class="ibs">' + IB + (typeof n === 'number' ? n.toLocaleString('en-CA') : n) + '</span>'; }
+  function num(n) { return Number(n).toLocaleString('en-CA'); }
+  function ibs(n) { return '<span class="ibs">' + IB + (typeof n === 'number' ? num(n) : n) + '</span>'; }
   // A writer's name on a report or review, with their icebucks beside it (guests get a "Guest" tag instead).
   function whoName(p, you) {
     var h = '<b>' + esc(p.username || 'Skater') + (you ? ' (you)' : '') + '</b>';
     if (p.guest) return h + ' <span class="gtag">Guest</span>';
-    return p.icebucks != null ? h + ' <span class="ubal" title="' + p.icebucks + ' icebucks">' + ibs(p.icebucks) + '</span>' : h;
+    return p.icebucks != null ? h + ' <span class="ubal" title="' + num(p.icebucks) + ' icebucks">' + ibs(p.icebucks) + '</span>' : h;
   }
   function isGuest() { return !!(user && (user.is_anonymous || (me && me.guest))); }
   var REWARD_DEFAULTS = { welcome: 100, quick_report: 5, note: 10, first_at_rink: 5, photo_approved: 15, daily_cap: 60, flags_to_hide: 3, first_review: 10 };
@@ -510,7 +511,7 @@
     }).join('') + '</div><div class="avpanel">' + avPanel(c) + '</div>';
     h += '<div class="avbar">';
     if (need.length) {
-      h += '<p class="small" style="margin:0 0 6px">Not yours yet: ' + need.map(function (it) { return esc(it.name) + ' (' + it.price + ')'; }).join(', ') + '</p>';
+      h += '<p class="small" style="margin:0 0 6px">Not yours yet: ' + need.map(function (it) { return esc(it.name) + ' (' + num(it.price) + ')'; }).join(', ') + '</p>';
       h += cost <= me.icebucks ? '<button type="button" class="btn pri" data-act="avsave">Buy for ' + ibs(cost) + ' and save</button>'
         : '<button type="button" class="btn pri" disabled>You need ' + ibs(cost - me.icebucks) + ' more</button>';
     } else {
@@ -631,15 +632,17 @@
     var d = Math.round(h / 24);
     return d === 1 ? 'yesterday' : d + ' days ago';
   }
-  // Toronto date and clock time of a moment: { date: '2026-12-19', time: '4:28 PM', day: 'Sat', mon: 'Dec 19' }.
+  // Toronto date and clock time of a moment: { date: '2026-12-19', time: '4:28 PM', day: 'Sat', md: 'Dec 19', mon: 'Dec 19' }.
+  // mon adds the year ("Dec 19, 2025") when it's another year and more than about six months away, so it can't be mistaken for this one.
   function torTime(iso) {
     var p = {}, d = new Date(iso);
     new Intl.DateTimeFormat('en-US', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' })
       .formatToParts(d).forEach(function (x) { p[x.type] = x.value; });
+    var md = d.toLocaleDateString('en-US', { timeZone: 'America/Toronto', month: 'short', day: 'numeric' });
+    var far = p.year !== now().date.slice(0, 4) && Math.abs(Date.now() - d.getTime()) > 180 * 86400000;
     return {
-      date: p.year + '-' + p.month + '-' + p.day, day: p.weekday,
-      time: d.toLocaleTimeString('en-US', { timeZone: 'America/Toronto', hour: 'numeric', minute: '2-digit' }),
-      mon: d.toLocaleDateString('en-US', { timeZone: 'America/Toronto', month: 'short', day: 'numeric' })
+      date: p.year + '-' + p.month + '-' + p.day, day: p.weekday, md: md, mon: far ? md + ', ' + p.year : md,
+      time: d.toLocaleTimeString('en-US', { timeZone: 'America/Toronto', hour: 'numeric', minute: '2-digit' })
     };
   }
   // When a report was sent: "4:28 PM" today, "Thu 4:28 PM" before that.
@@ -719,7 +722,10 @@
       stats = res.data || {};
       if (curHash() === 'rinks') drawRinkList();
       var h = curHash();
-      if (h.indexOf('rink-') === 0) refreshRinkBits(decodeURIComponent(h.slice(5)));
+      if (h.indexOf('rink-') === 0) {
+        var rid = decodeURIComponent(h.slice(5));
+        if (partRevs(rid)) drawReviews(rid); else refreshRinkBits(rid);
+      }
     }, function () { statsAt = Date.now() - 240000; });
   }
   function starRow(n) {
@@ -731,7 +737,7 @@
   function rateLine(id, page) {
     var s = stats && stats[id];
     if (!s || !s[0]) return page && stats ? '<button type="button" class="rate ratebtn" data-act="rinktab" data-id="' + esc(id) + '" data-v="reviews">No reviews yet</button>' : '';
-    var inner = starRow(s[1]) + '<b>' + (+s[1]).toFixed(1) + '</b> \u00b7 ' + s[0] + (s[0] === 1 ? ' review' : ' reviews');
+    var inner = starRow(s[1]) + '<b>' + (+s[1]).toFixed(1) + '</b> \u00b7 ' + num(s[0]) + (s[0] === 1 ? ' review' : ' reviews');
     return page ? '<button type="button" class="rate ratebtn" data-act="rinktab" data-id="' + esc(id) + '" data-v="reviews">' + inner + '</button>' : '<span class="rate">' + inner + '</span>';
   }
 
@@ -774,6 +780,8 @@
     h += list.map(function (x) { return repCard(x, c.urls); }).join('');
     el.innerHTML = h;
   }
+  // What someone wrote, with their line breaks kept (no more than one blank line in a row) and in the direction their language reads.
+  function noteP(text) { return text ? '<p class="repnote" dir="auto">' + esc(text.replace(/\r/g, '').replace(/\n\s*\n\s*/g, '\n\n')) + '</p>' : ''; }
   function repCard(r, urls) {
     var p = r.players || {}, mine = !!user && r.user_id === user.id, url = r.photo_path && urls[r.photo_path], extra = [];
     if (r.hidden) extra.push('<span class="rt w">Hidden after flags</span>');
@@ -781,7 +789,7 @@
     if (mine && r.photo_status === 'rejected') extra.push('<span class="rt w">Photo not approved</span>');
     return '<div class="rcard repc"><div class="repav">' + Avatar.svg(p.avatar) + '</div><div class="repbody">' +
       '<div class="rcmeta">' + whoName(p) + ' \u00b7 ' + esc(clockOf(r.created_at)) + ' \u00b7 ' + ago(r.created_at) + '</div>' +
-      tagChips(r, extra) + (r.note ? '<p class="repnote">' + esc(r.note) + '</p>' : '') +
+      tagChips(r, extra) + noteP(r.note) +
       (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener"><img class="rphoto" src="' + esc(url) + '" alt="Photo from this report" loading="lazy"></a>' : '') +
       '<div class="repact">' + (mine ? '<button type="button" class="linkbtn" data-act="repdel" data-id="' + r.id + '">Delete</button>'
         : '<button type="button" class="linkbtn mutedbtn" data-act="flag" data-id="' + r.id + '">Flag</button>' + blockBtn('report', r.id, p.username)) + '</div></div></div>';
@@ -1209,7 +1217,9 @@
   var HL = { smooth: 'Smooth ice', kids: 'Good for kids', shinny: 'Great for shinny', staff: 'Friendly staff', rooms: 'Warm change rooms',
     washrooms: 'Clean washrooms', parking: 'Easy parking', transit: 'Near transit', quiet: 'Rarely crowded', busy: 'Gets busy' };
   var STARWORD = ['Tap a star to rate it', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
-  var revCache = {}, revDraft = null;
+  // rink_reviews() sends the newest 200 at most. At a rink with more, the count and average come from review_stats() instead.
+  var revCache = {}, revDraft = null, REV_MAX = 200, REV_PAGE = 20, revShow = {};
+  function partRevs(id) { var c = revCache[id]; return !!c && c.list.length >= REV_MAX; }
   function loadReviews(id, force) {
     var c = revCache[id];
     if (c && !force && Date.now() - c.at < 60000) { drawReviews(id); return; }
@@ -1217,7 +1227,7 @@
       if (res.error) throw res.error;
       var list = res.data || [], vis = list.filter(function (x) { return !x.hidden; });
       revCache[id] = { at: Date.now(), list: list };
-      if (stats) {
+      if (stats && !partRevs(id)) {
         var sum = 0; vis.forEach(function (x) { sum += x.stars; });
         if (vis.length) stats[id] = [vis.length, Math.round(sum / vis.length * 10) / 10]; else delete stats[id];
       }
@@ -1237,18 +1247,21 @@
     if (vis.length) {
       var sum = 0, dist = [0, 0, 0, 0, 0, 0], hl = {};
       vis.forEach(function (x) { sum += x.stars; dist[x.stars]++; (x.highlights || []).forEach(function (k) { if (HL[k]) hl[k] = (hl[k] || 0) + 1; }); });
-      var avg = Math.round(sum / vis.length * 10) / 10, top = Math.max.apply(null, dist);
-      h += '<div class="revsum"><div class="revbig"><b>' + avg.toFixed(1) + '</b>' + starRow(avg) + '<small>' + vis.length + (vis.length === 1 ? ' review' : ' reviews') + '</small></div>' +
+      var part = partRevs(id), all = part && stats && stats[id], count = all ? +all[0] : vis.length;
+      var avg = all ? +all[1] : Math.round(sum / vis.length * 10) / 10, top = Math.max.apply(null, dist);
+      h += '<div class="revsum"><div class="revbig"><b>' + avg.toFixed(1) + '</b>' + starRow(avg) + '<small>' + num(count) + (part && !all ? '+' : '') + (count === 1 ? ' review' : ' reviews') + '</small></div>' +
         '<div class="revdist" aria-label="Reviews by stars">' + [5, 4, 3, 2, 1].map(function (k) {
           return '<span>' + k + '</span><i title="' + dist[k] + '"><b style="width:' + (top ? Math.round(dist[k] / top * 100) : 0) + '%"></b></i>';
-        }).join('') + '</div></div>';
+        }).join('') + (part ? '<small>Newest ' + REV_MAX + ' reviews</small>' : '') + '</div></div>';
       var keys = Object.keys(hl).sort(function (a, b) { return hl[b] - hl[a]; }).slice(0, 6);
       if (keys.length) h += '<div class="says">' + keys.map(function (k) { return '<span>' + esc(HL[k]) + ' <b>' + hl[k] + '</b></span>'; }).join('') + '</div>';
     }
     h += '<button type="button" class="btn pri wide" data-act="revwrite" data-id="' + esc(id) + '">' + (mine ? 'Edit your review' : 'Write a review') + '</button>';
     if (!vis.length && !mine) h += '<p class="muted small">No reviews yet. Be the first: ' + (isGuest() ? 'your review helps other skaters pick a rink.' : 'your first review of a rink earns ' + ibs('+' + rv('first_review')) + ' icebucks.') + '</p>';
     var order = (mine ? [mine] : []).concat(c.list.filter(function (x) { return !x.mine; }));
-    if (order.length) h += '<h3 class="revh">What people say</h3><div class="rcard">' + order.map(function (x) { return revRow(x, id); }).join('') + '</div>';
+    if (order.length) h += '<h3 class="revh">What people say</h3><div class="rcard">' + order.slice(0, revShow[id] || REV_PAGE).map(function (x) { return revRow(x, id); }).join('') + '</div>';
+    var left = order.length - (revShow[id] || REV_PAGE);
+    if (left > 0) h += '<div class="btnrow"><button type="button" class="btn" data-act="revmore" data-id="' + esc(id) + '">Show more (' + left + ' left)</button></div>';
     el.innerHTML = h;
   }
   function revRow(x, rink) {
@@ -1258,7 +1271,7 @@
       '<div class="revby"><span class="who">' + whoName(x, x.mine) + '</span><span>' + esc(edited ? 'Edited ' + torTime(x.updated_at).mon : made.mon) + '</span></div>' +
       starRow(x.stars) +
       ((x.highlights || []).length || extra.length ? '<div class="rts">' + extra.join('') + (x.highlights || []).filter(function (k) { return HL[k]; }).map(function (k) { return '<span class="rt">' + esc(HL[k]) + '</span>'; }).join('') + '</div>' : '') +
-      (x.body ? '<p class="repnote">' + esc(x.body) + '</p>' : '') +
+      noteP(x.body) +
       '<div class="repact">' + (x.mine ? '<button type="button" class="linkbtn" data-act="revwrite" data-id="' + esc(rink) + '">Edit</button>'
         : '<button type="button" class="linkbtn mutedbtn" data-act="rvflag" data-id="' + x.id + '">Flag</button>' + blockBtn('review', x.id, x.username)) + '</div></div></div>';
   }
@@ -1362,7 +1375,7 @@
       h += '<div class="panel rvitem"><div class="repby"><b>' + esc(r.username) + '</b> <span class="muted small">' + ago(r.created_at) + ' at ' + esc(rk ? rk.name : r.rink_id) + '</span></div>' +
         '<div class="tg">' + reportTags(r).map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('') +
         (flagged ? '<span class="tag wn">' + (r.hidden ? 'Hidden after ' : 'Flagged by ') + r.flags + (r.flags === 1 ? ' person' : ' people') + '</span>' : '') + '</div>' +
-        (r.note ? '<p class="repnote">' + esc(r.note) + '</p>' : '') +
+        noteP(r.note) +
         (r.photo_status === 'pending' ? (url ? '<img class="rphoto big" src="' + esc(url) + '" alt="Photo waiting for approval">' : '<p class="muted small">Photo couldn\u2019t load.</p>') +
           '<div class="btnrow"><button type="button" class="btn pri small" data-act="rvphoto" data-id="' + r.id + '" data-v="1">Approve photo</button>' +
           '<button type="button" class="btn small" data-act="rvphoto" data-id="' + r.id + '" data-v="0">Reject photo</button></div>' : '') +
@@ -1375,7 +1388,7 @@
       h += '<div class="panel rvitem"><div class="repby"><b>' + esc(x.username) + '</b> <span class="muted small">' + ago(x.updated_at) + ' at ' + esc(rk ? rk.name : x.rink_id) + '</span></div>' +
         starRow(x.stars) + '<div class="tg">' + (x.highlights || []).map(function (k) { return '<span class="tag">' + esc(HL[k] || k) + '</span>'; }).join('') +
         '<span class="tag wn">' + (x.hidden ? 'Hidden after ' : 'Flagged by ') + x.flags + (x.flags === 1 ? ' person' : ' people') + '</span></div>' +
-        (x.body ? '<p class="repnote">' + esc(x.body) + '</p>' : '') +
+        noteP(x.body) +
         '<div class="btnrow"><button type="button" class="btn small" data-act="rvrev" data-id="' + x.id + '" data-v="0">Keep review</button>' +
         '<button type="button" class="btn small" data-act="rvrev" data-id="' + x.id + '" data-v="1">Hide review</button></div></div>';
     });
@@ -1537,7 +1550,7 @@
     if (!list.length) return st === 'on' && opts.ask ? '<span class="tlrep none">No reports yet. Here now? Tap to send one.</span>' : '';
     var x = list[0], p = x.players || {}, pick = summary(list);
     return '<span class="tlrep"><span class="tlrh"><span class="repav xs">' + Avatar.svg(p.avatar) + '</span>' + tagChips(pick).replace(/<div/g, '<span').replace(/<\/div>/g, '</span>') + '</span>' +
-      (x.note ? '<span class="tlrn">\u201c' + esc(x.note) + '\u201d</span>' : '') +
+      (x.note ? '<span class="tlrn" dir="auto">\u201c' + esc(x.note) + '\u201d</span>' : '') +
       '<span class="tlrm">' + (list.length === 1 ? '1 report' : list.length + ' reports') + ' ' + windowWords(s, t, from) + ' \u00b7 latest ' + ago(x.created_at) + '</span></span>';
   }
   // Two weeks of days, seven on screen; a dot marks days with something on.
@@ -1731,14 +1744,15 @@
     var t = now(), el = document.getElementById('results');
     if (!el) return;
     var day = homeDay || t.date, q = F.q.trim().toLowerCase();
-    var list = (byDate[day] || []).filter(function (s) {
-      return state(s, t) !== 'past' && kindOk(s) && settingOk(s.r, F.setting) && textOk(s, q);
+    var on = byDate[day] || [], left = on.filter(function (s) { return state(s, t) !== 'past'; });
+    var list = left.filter(function (s) {
+      return kindOk(s) && settingOk(s.r, F.setting) && textOk(s, q);
     });
     if (F.sort === 'close' && loc) list = list.slice().sort(function (a, b) { return (distOf(a.r) || 999) - (distOf(b.r) || 999) || a.sm - b.sm; });
     var shown = list.slice(0, exLimit);
     var h = '<h2 class="xh">' + (day === t.date ? 'Still to come today' : esc(longDate(day))) + ' <small>' + list.length + '</small></h2>' +
       (F.sort === 'close' && !loc ? '<p class="muted small">Turn on your location to sort by distance.</p>' : '') +
-      (shown.length ? timeline(shown, t) : '<p class="empty-line">Nothing matches. Try another day, activity or age.</p>') +
+      (shown.length ? timeline(shown, t) : '<p class="empty-line">' + (!on.length ? 'No drop-in sessions on this day.' : !left.length ? 'No more drop-in sessions today.' : 'Nothing matches. Try another day, activity or age.') + '</p>') +
       (list.length > shown.length ? '<div class="btnrow"><button type="button" class="btn" data-act="more">Show more (' + (list.length - shown.length) + ' left)</button></div>' : '');
     el.innerHTML = h;
   }
@@ -1801,13 +1815,13 @@
   function evCard(ev, admin) {
     var a = torTime(ev.starts_at), r = ev.rink_id && rinks[ev.rink_id], n = Date.now();
     var on = new Date(ev.starts_at).getTime() <= n && evEnd(ev) > n;
-    return '<div class="evc"><div class="evd" aria-hidden="true"><small>' + esc(a.mon.split(' ')[0]) + '</small><b>' + esc(a.mon.split(' ')[1]) + '</b></div><div class="evb">' +
+    return '<div class="evc"><div class="evd" aria-hidden="true"><small>' + esc(a.md.split(' ')[0]) + '</small><b>' + esc(a.md.split(' ')[1]) + '</b></div><div class="evb">' +
       '<b class="evt">' + esc(ev.title) + '</b>' +
       (ev.city ? '<span class="evtags"><span class="badge city">From the City</span>' + (ev.free ? ' <span class="badge soon">Free</span>' : '') + '</span>' : '') +
       '<span class="evw">' + (on ? '<span class="badge on">On now</span> ' : '') + esc(evWhen(ev)) + '</span>' +
       (ev.more ? '<span class="evw">+ ' + ev.more + (ev.more === 1 ? ' more date' : ' more dates') + ', until ' + esc(torTime(ev.last).mon) + '</span>' : '') +
       (r ? '<a class="evp" href="#rink-' + encodeURIComponent(r.id) + '">' + esc(r.name) + '</a>' : (ev.place ? '<span class="evw">' + esc(ev.place) + '</span>' : '')) +
-      (ev.details ? '<p class="evx">' + esc(ev.details) + '</p>' : '') +
+      (ev.details ? '<p class="evx" dir="auto">' + esc(ev.details) + '</p>' : '') +
       ((ev.link || admin) ? '<div class="evact">' + (ev.link ? '<a href="' + esc(ev.link) + '" target="_blank" rel="noopener">More info</a>' : '') +
         (admin && !ev.city ? '<button type="button" class="linkbtn" data-act="evedit" data-id="' + ev.id + '">Edit</button>' : '') + '</div>' : '') +
       '</div></div>';
@@ -1836,7 +1850,7 @@
       return '<div class="rcard repc"><div class="repav">' + Avatar.svg(p.avatar) + '</div><div class="repbody">' +
         (r ? '<a class="rn sm" href="#rink-' + encodeURIComponent(r.id) + '">' + esc(r.name) + '</a>' : '') +
         '<div class="rcmeta">' + whoName(p) + ' \u00b7 ' + ago(x.created_at) + '</div>' +
-        tagChips(x) + (x.note ? '<p class="repnote">' + esc(x.note) + '</p>' : '') + '</div></div>';
+        tagChips(x) + noteP(x.note) + '</div></div>';
     }).join('');
   }
   function drawLatest() { var el = document.getElementById('creps'); if (el) el.innerHTML = latestHtml(); }
@@ -2156,7 +2170,7 @@
     return h + inbox.map(function (f) {
       return '<div class="panel rvitem"><div class="repby"><span class="tag' + (f.kind === 'problem' ? ' wn' : '') + '">' + (f.kind === 'problem' ? 'Problem' : 'Feedback') + '</span> ' +
         '<span class="muted small">' + ago(f.created_at) + (f.username ? ' from ' + esc(f.username) : '') + (f.screen ? ', on ' + esc(screenName(f.screen)) : '') + '</span></div>' +
-        '<p class="repnote">' + esc(f.message) + '</p>' + (f.device ? '<p class="muted small fbdev" title="' + esc(f.device) + '">' + esc(deviceName(f.device)) + '</p>' : '') +
+        noteP(f.message) + (f.device ? '<p class="muted small fbdev" title="' + esc(f.device) + '">' + esc(deviceName(f.device)) + '</p>' : '') +
         '<div class="btnrow"><button type="button" class="btn small" data-act="fbdone" data-id="' + f.id + '">Mark as done</button></div></div>';
     }).join('');
   }
@@ -2198,8 +2212,8 @@
   // ---------- Rink page: schedule (with live reports on today's sessions) and, for people testing sign-in, reviews ----------
   function rinkTabs(id, tab) {
     var rc = revCache[id];
-    var nRev = rc ? rc.list.filter(function (x) { return !x.hidden; }).length : (stats && stats[id] ? stats[id][0] : 0);
-    var o = { sched: 'Schedule', reviews: 'Reviews' + (nRev ? ' <small>' + nRev + '</small>' : '') };
+    var nRev = rc && !(partRevs(id) && stats && stats[id]) ? rc.list.filter(function (x) { return !x.hidden; }).length : (stats && stats[id] ? stats[id][0] : 0);
+    var o = { sched: 'Schedule', reviews: 'Reviews' + (nRev ? ' <small>' + num(nRev) + '</small>' : '') };
     return '<div class="seg rtabs" role="group" aria-label="Rink sections" id="rtabs">' + Object.keys(o).map(function (k) {
       return '<button type="button" data-act="rinktab" data-id="' + esc(id) + '" data-v="' + k + '" aria-pressed="' + (tab === k) + '">' + o[k] + '</button>';
     }).join('') + '</div>';
@@ -2350,6 +2364,7 @@
         wxBox = mapBox('topleft', 'wx', '');
         mapBox('bottomleft', 'legend', '<span><i class="lg st-on"></i>On now</span><span><i class="lg st-today"></i>Later today</span>' +
           '<span><i class="lg st-later"></i>Another day</span><span><i class="lg shape"></i>Outdoor <i class="lg shape in"></i>Indoor</span>');
+        map.on('popupopen popupclose', function (e) { map.getContainer().classList.toggle('popped', e.type === 'popupopen'); });
         map.on('zoomend', function () { map.getContainer().classList.toggle('far', map.getZoom() < 13); });
         map.getContainer().classList.toggle('far', map.getZoom() < 13);
         setMapView(mapView);
@@ -2390,7 +2405,8 @@
         iconSize: [18, 18], iconAnchor: [9, 9], popupAnchor: [0, -10]
       });
       var m = L.marker([r.lat, r.lng], { icon: icon, title: r.name, zIndexOffset: { on: 900, today: 600, later: 300, none: 0 }[S.st] });
-      m.bindPopup(function () { return rinkPopup(r); }, { maxWidth: 280, autoPanPaddingTopLeft: [10, 125], autoPanPaddingBottomRight: [10, 20] });
+      // Never wider than the map, or taller than the room under its buttons: a long pop-up scrolls inside, with its links kept in view.
+      m.bindPopup(function () { var o = m.getPopup().options, z = map.getSize(); o.maxHeight = Math.max(180, z.y - 190); o.maxWidth = Math.min(280, z.x - 62); return rinkPopup(r); }, { maxWidth: 280, autoPanPaddingTopLeft: [10, 125], autoPanPaddingBottomRight: [10, 20] });
       pins[r.id] = m;
       layer.addLayer(m);
     });
@@ -2489,10 +2505,10 @@
     var vis = c ? c.list.filter(function (x) { return !x.hidden; }) : [];
     if (c && !vis.length) return '<p class="pp small"><span class="muted">No reviews yet.</span> <button type="button" class="linkbtn" data-act="revwrite" data-id="' + esc(id) + '">Write the first</button></p>';
     var h = '<div class="pprev">';
-    if (st && st[0]) h += '<p class="pp small">' + starRow(st[1]) + ' <b>' + (+st[1]).toFixed(1) + '</b> <span class="muted">\u00b7 ' + st[0] + (st[0] === 1 ? ' review' : ' reviews') + '</span></p>';
+    if (st && st[0]) h += '<p class="pp small">' + starRow(st[1]) + ' <b>' + (+st[1]).toFixed(1) + '</b> <span class="muted">\u00b7 ' + num(st[0]) + (st[0] === 1 ? ' review' : ' reviews') + '</span></p>';
     if (!c) return h + '<p class="pp small muted">' + (revPending[id] === 'failed' ? 'Reviews couldn\u2019t load.' : 'Loading reviews\u2026') + '</p></div>';
     vis.slice().sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); }).slice(0, 2).forEach(function (x) {
-      var said = x.body ? (x.body.length > 90 ? x.body.slice(0, 88).trim() + '\u2026' : x.body) : (x.highlights || []).filter(function (k) { return HL[k]; }).map(function (k) { return HL[k]; }).join(', ');
+      var said = x.body ? (x.body.length > 90 ? Array.from(x.body).slice(0, 88).join('').trim() + '\u2026' : x.body) : (x.highlights || []).filter(function (k) { return HL[k]; }).map(function (k) { return HL[k]; }).join(', ');
       h += '<p class="pp small ppq">' + starRow(x.stars) + ' <span class="muted">' + esc(x.username || 'Skater') + '</span>' + (x.guest ? '' : x.icebucks != null ? ' ' + ibs(x.icebucks) : '') + (said ? '<br>' + esc(said) : '') + '</p>';
     });
     return h + '<p class="pp small"><button type="button" class="linkbtn" data-act="rinktab" data-id="' + esc(id) + '" data-v="reviews">Read all reviews</button> \u00b7 ' +
@@ -2513,8 +2529,7 @@
     var rep = latestRep(r.id);
     if (signinOn && SB_URL) h += popupReviews(r.id);
     if (rep) h += '<p class="pp small"><span class="muted">Report ' + esc(ago(rep.created_at)) + ':</span> ' + reportTags(rep).map(esc).join(' \u00b7 ') + '</p>';
-    return h + '<p class="pp"><a href="#rink-' + encodeURIComponent(r.id) + '">See schedule</a> \u00b7 <a href="' + directions(r) + '" target="_blank" rel="noopener">Directions</a></p>' +
-      '<p class="pp">' + favBtn(r, true) + '</p>';
+    return h + '<div class="ppact"><span><a href="#rink-' + encodeURIComponent(r.id) + '">See schedule</a> \u00b7 <a href="' + directions(r) + '" target="_blank" rel="noopener">Directions</a></span>' + favBtn(r, true) + '</div>';
   }
 
   // Weather for Toronto from Open-Meteo (free, no account). Kept for 15 minutes.
@@ -2666,6 +2681,7 @@
         if (curHash() === 'rink-' + b.dataset.id) { var ry = window.scrollY; renderRink(b.dataset.id); window.scrollTo(0, ry); }
         else location.hash = '#rink-' + encodeURIComponent(b.dataset.id);
         return;
+      case 'revmore': revShow[b.dataset.id] = (revShow[b.dataset.id] || REV_PAGE) + REV_PAGE; drawReviews(b.dataset.id); return;
       case 'revwrite': openReviewForm(b.dataset.id); return;
       case 'rvstar': revDraft.stars = +b.dataset.v; revDraft.err = ''; drawReviewForm(); return;
       case 'rvhl':

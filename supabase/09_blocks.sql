@@ -74,7 +74,8 @@ language sql stable security definer set search_path = '' as $$
     from public.reviews r join public.players p on p.user_id = r.user_id
     where r.rink_id = p_rink and (not r.hidden or r.user_id = (select auth.uid()) or (select public.is_admin()))
       and not (r.user_id = any ((select public.blocked_ids())::uuid[]))
-    order by r.updated_at desc limit 200) q;
+    -- Your own review always comes along, even at a rink with 200 newer ones, so the app can offer "Edit your review".
+    order by (r.user_id is not distinct from (select auth.uid())) desc, r.updated_at desc limit 200) q;
 $$;
 
 revoke execute on function public.block_author(text, bigint), public.unblock_player(uuid), public.my_blocks(),
