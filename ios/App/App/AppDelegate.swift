@@ -7,7 +7,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // Report reminders: watch saved rinks even when iOS starts the app in the background (see RinkReminders.swift).
+        RinkGeofence.shared.start()
         return true
     }
 
