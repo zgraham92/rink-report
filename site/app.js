@@ -285,6 +285,8 @@
         '<div class="btnrow"><button type="button" class="btn" data-act="acctretry">Use a different email</button><button type="button" class="btn" data-act="closesheet">Close</button></div>';
     } else {
       h += '<p class="muted small" style="margin:0 0 12px">Sign in to keep your profiles and saved rinks in an account, so they follow you to your other devices.</p>' + msg +
+        // The app stores want people to accept the terms before they can post, so this sits above every way in (guests too).
+        '<p class="small" style="margin:0 0 14px">By continuing, you agree to the <a href="' + home() + 'terms.html" target="_blank" rel="noopener">Terms of use</a> and <a href="' + home() + 'privacy.html" target="_blank" rel="noopener">Privacy policy</a>.</p>' +
         // Google doesn't allow its sign-in inside phone apps' built-in browsers, so the apps use email only.
         (NATIVE ? '' : '<button type="button" class="btn gbtn" data-act="google">' + GLOGO + 'Continue with Google</button>' +
         '<p class="or"><span>or</span></p>') +
