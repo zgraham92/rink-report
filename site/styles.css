@@ -449,7 +449,8 @@ dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2
 .mt small { display: block; color: var(--mu); font-size: .85rem; }
 .mrow .chev { color: var(--mu); }
 .hback { display: block; border: 0; background: none; color: var(--ac); font: 600 .95rem var(--body); padding: 2px 0; margin: 0 0 8px; cursor: pointer; }
-.hubfoot { margin-top: 16px; }
+.hubfoot { margin-top: 16px; overflow-wrap: anywhere; }
+.hubdel { margin: 14px 0 0 -4px; }
 .hubsearch { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .hubsearch input { flex: 1; min-width: 0; }
 .hubsearch .btn { white-space: nowrap; flex: none; }
