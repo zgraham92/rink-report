@@ -1919,7 +1919,7 @@
     if (!el) return;
     var v = hubView;
     el.innerHTML = v === 'rinks' ? hubRinks() : (v === 'prefs' || v === 'new') ? hubPrefs(v === 'new') :
-      (v === 'idea' || v === 'problem') ? hubFeedback(v) : v === 'inbox' ? hubInbox() : v === 'remind' && NATIVE ? hubRemind() : hubMain();
+      (v === 'idea' || v === 'problem') ? hubFeedback(v) : v === 'support' ? hubSupport() : v === 'inbox' ? hubInbox() : v === 'remind' && NATIVE ? hubRemind() : hubMain();
   }
   var HUBBACK = '<button type="button" class="hback" data-act="hub" data-v="main">\u2039 Profile</button>';
   function initial(name) { return esc((Array.from(name || '?')[0] || '?').toUpperCase()); }
@@ -1927,8 +1927,6 @@
     return '<button type="button" class="mrow" data-act="' + act + '"' + (v ? ' data-v="' + v + '"' : '') + '><span class="mi">' + ico + '</span>' +
       '<span class="mt"><b>' + title + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="chev" aria-hidden="true">\u203a</span></button>';
   }
-  var moreOpen = false;
-  document.addEventListener('toggle', function (e) { if (e.target.id === 'hubmore') moreOpen = e.target.open; }, true);
   function hubMain() {
     var p = profile(), signed = !!(user && me && !isGuest()), guest = isGuest();
     var h = '<div class="hubtop">' +
@@ -1947,13 +1945,8 @@
       (signinOn && !user ? mrow('account', '', ICON.person, 'Sign in', 'Earn icebucks, build an avatar and send rink reports, or continue as a guest') : '') +
       (signinOn && guest ? mrow('account', '', ICON.person, 'Sign in or create an account', 'Sign in to earn icebucks, build an avatar and more') : '') +
       (me && me.admin ? mrow('review', '', ICON.check, 'Review reports and reviews', 'Photos, flagged reports and flagged reviews') + mrow('hub', 'inbox', ICON.inbox, 'Feedback inbox', 'Messages sent from the app') : '') +
-      // Share, feedback and problem reports sit under one "Support" row that opens like a drop-down (the owner asked for this).
-      '</div><details class="menu hmore" id="hubmore"' + (moreOpen ? ' open' : '') + '><summary class="mrow"><span class="mi">' + ICON.chat + '</span>' +
-      '<span class="mt"><b>Support</b><small>Share the app, send feedback, report a problem</small></span><span class="chev" aria-hidden="true">\u203a</span></summary>' +
-      mrow('shareapp', '', ICON.share, 'Share the app', 'Send Rink Report to a friend') +
-      mrow('hub', 'idea', ICON.chat, 'Send feedback', 'Ideas, likes and wishes') +
-      mrow('hub', 'problem', ICON.warn, 'Report a problem', 'Something wrong or not working') +
-      '</details><p class="muted small hubfoot">Your profiles and saved rinks are kept on this phone' + (signed ? ' and in your account' : '') + '.</p>' + credits();
+      '</div><div class="menu">' + mrow('hub', 'support', ICON.chat, 'Support', 'Share the app, send feedback, report a problem') +
+      '</div><p class="muted small hubfoot">Your profiles and saved rinks are kept on this phone' + (signed ? ' and in your account' : '') + '.</p>' + credits();
     return h;
   }
   function pickRow(r) {
@@ -2021,20 +2014,28 @@
     profiles = profiles.filter(function (x) { return x.id !== p.id; });
     useProfile(profiles[0].id); saveProfiles(); hubView = 'main'; drawHub(); rerender();
   }
+  // Share, feedback and problem reports have their own page behind the "Support" row (the owner asked for a page, not a drop-down).
+  function hubSupport() {
+    return HUBBACK + '<h2 id="sheet-title">Support</h2>' + (hubNote ? '<p class="note" role="status">' + esc(hubNote) + '</p>' : '') +
+      '<div class="menu">' +
+      mrow('shareapp', '', ICON.share, 'Share the app', 'Send Rink Report to a friend') +
+      mrow('hub', 'idea', ICON.chat, 'Send feedback', 'Ideas, likes and wishes') +
+      mrow('hub', 'problem', ICON.warn, 'Report a problem', 'Something wrong or not working') + '</div>';
+  }
   function hubFeedback(kind) {
-    var idea = kind === 'idea';
+    var idea = kind === 'idea', back = HUBBACK.replace('"main"', '"support"').replace('Profile', 'Support');
     if (fbSent === kind) {
-      return HUBBACK + '<h2 id="sheet-title">Thanks!</h2><p>Your ' + (idea ? 'feedback was' : 'problem report was') + ' sent to the person who runs Rink Report.</p>' +
-        '<div class="btnrow"><button type="button" class="btn pri" data-act="hub" data-v="main">Done</button></div>';
+      return back + '<h2 id="sheet-title">Thanks!</h2><p>Your ' + (idea ? 'feedback was' : 'problem report was') + ' sent to the person who runs Rink Report.</p>' +
+        '<div class="btnrow"><button type="button" class="btn pri" data-act="hub" data-v="support">Done</button></div>';
     }
-    return HUBBACK + '<h2 id="sheet-title">' + (idea ? 'Send feedback' : 'Report a problem') + '</h2>' +
+    return back + '<h2 id="sheet-title">' + (idea ? 'Send feedback' : 'Report a problem') + '</h2>' +
       '<p class="muted small" style="margin:2px 0 12px">' + (idea ? 'Ideas, things you like, things you wish it did. It goes straight to the person who runs Rink Report.' :
         'What went wrong, and what were you doing? We also send which screen you were on and your type of phone, to help fix it.') + '</p>' + warn(hubMsg) +
       '<label class="flabel" for="fbtext">' + (idea ? 'Your feedback' : 'What happened?') + '</label>' +
       '<textarea id="fbtext" maxlength="1000" placeholder="' + (idea ? 'For example: I wish I could see\u2026' : 'For example: the map stays blank when I\u2026') + '">' + esc(fbDraft) + '</textarea>' +
       '<p class="muted small" style="margin:4px 0 0">Please leave out personal details like your address or phone number.</p>' +
       '<div class="btnrow"><button type="button" class="btn pri" data-act="fbsend" data-v="' + kind + '"' + (fbBusy ? ' disabled' : '') + '>' + (fbBusy ? 'Sending\u2026' : 'Send') + '</button>' +
-      '<button type="button" class="btn" data-act="hub" data-v="main">Cancel</button></div>';
+      '<button type="button" class="btn" data-act="hub" data-v="support">Cancel</button></div>';
   }
   function sendFeedback(kind) {
     var box = document.getElementById('fbtext'), text = (box ? box.value : fbDraft).trim();
