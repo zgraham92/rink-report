@@ -42,6 +42,7 @@
     var leaving = sheet.classList.contains('leaving');
     sheet.classList.remove('leaving');
     nativeShow.call(sheet);
+    sheet.focus({ preventScroll: true }); // the page itself, not the X, so the X doesn't open with a focus ring
     scrim.classList.add('on');
     if (!leaving) { y = height(); v = 0; }
     paint();

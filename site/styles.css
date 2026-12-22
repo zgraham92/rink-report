@@ -329,7 +329,7 @@ dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2
 .avn { font-size: .78rem; font-weight: 600; line-height: 1.15; }
 .avp { font-size: .75rem; color: var(--mu); }
 .avp.own { color: var(--ok); font-weight: 600; }
-.avbar { position: sticky; bottom: calc(-18px - env(safe-area-inset-bottom, 0px)); background: var(--card); border-top: 1px solid var(--ln); margin: 14px -18px calc(-18px - env(safe-area-inset-bottom, 0px)); padding: 10px 18px calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.avbar { position: sticky; bottom: 0; background: var(--card); border-top: 1px solid var(--ln); margin: 14px -18px calc(-18px - env(safe-area-inset-bottom, 0px)); padding: 10px 18px calc(12px + env(safe-area-inset-bottom, 0px)); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .avbar p { flex-basis: 100%; }
 
 /* Rink reports */
@@ -449,7 +449,8 @@ dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2
 .hubname p { margin: 3px 0 0; }
 .sesstop { display: flex; gap: 10px; }
 .sesstop > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.xbtn { flex: none; align-self: flex-start; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--chip); color: var(--tx); padding: 0 0 5px; font-size: 2.5rem; line-height: 1; cursor: pointer; }
+/* The sheet's X: every pop-up page has this one. Text wraps beside it, and it stays in the corner while the page scrolls. */
+.xbtn { float: right; position: sticky; top: 18px; z-index: 3; margin: 18px max(18px, env(safe-area-inset-right, 0px)) 6px 12px; box-shadow: 0 0 0 4px var(--card); width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--chip); color: var(--tx); padding: 0 0 5px; font-size: 2.5rem; line-height: 1; cursor: pointer; }
 .hubh { margin: 18px 0 8px; font-size: .8rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--mu); }
 .menu { margin-top: 16px; border: 1px solid var(--ln); border-radius: 14px; overflow: hidden; }
 .mrow {

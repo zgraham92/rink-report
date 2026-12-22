@@ -2058,8 +2058,7 @@
     var h = '<div class="hubtop">' +
       (signed ? '<span class="hubav">' + Avatar.svg(me.avatar, { label: 'Your avatar' }) + '</span>' : '<span class="hubav init" aria-hidden="true">' + initial(shownName()) + '</span>') +
       '<div class="hubname"><h2 id="sheet-title">' + esc(shownName()) + '</h2>' +
-      '<p class="muted small">' + (signed ? ibs(me.icebucks) + ' icebucks' : guest ? 'Guest' + (me && me.username ? ' \u00b7 shows as ' + esc(me.username) : '') : (user ? 'Signed in' : 'Saved on this phone')) + '</p></div>' +
-      '<button type="button" class="xbtn" data-act="closesheet" aria-label="Close">\u00d7</button></div>' +
+      '<p class="muted small">' + (signed ? ibs(me.icebucks) + ' icebucks' : guest ? 'Guest' + (me && me.username ? ' \u00b7 shows as ' + esc(me.username) : '') : (user ? 'Signed in' : 'Saved on this phone')) + '</p></div></div>' +
       warn(hubMsg) + warn(user && !/^Loading/.test(acctMsg) ? acctMsg : '') + (hubNote ? '<p class="note" role="status">' + esc(hubNote) + '</p>' : '');
     // One profile per phone (the owner removed the Who\u2019s skating list and + Add someone). Phones that already had
     // several keep them stored, on the one that was in use.
@@ -2321,8 +2320,7 @@
     var status = st === 'on' ? 'On now, ends in ' + until(s.em - t.min) : (s.d === t.date && st === 'later' ? 'Starts in ' + until(s.sm - t.min) : '');
     document.getElementById('sheet-body').innerHTML =
       '<div class="sesstop"><div><p class="muted small" style="margin:0">' + esc(KIND[s.a.kind]) + '</p>' +
-      '<h2 id="sheet-title" style="margin:2px 0 0">' + esc(cleanName(s.a.name)) + '</h2></div>' +
-      '<button type="button" class="xbtn" data-act="closesheet" aria-label="Close">\u00d7</button></div>' +
+      '<h2 id="sheet-title" style="margin:2px 0 0">' + esc(cleanName(s.a.name)) + '</h2></div></div>' +
       '<p class="when">' + esc(dayName(s.d, t.date)) + ', ' + fmtRange(s.s, s.e) + '</p>' +
       (status ? '<p style="margin:0 0 6px"><span class="badge ' + (st === 'on' ? 'on' : 'soon') + '">' + status + '</span></p>' : '') +
       '<div class="tg">' + tags.map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('') + '</div>' +
