@@ -371,8 +371,30 @@
       '<p>This deletes your account for good: ' + (guest ? 'your guest name and' : 'your username, icebucks, avatar and items, the profiles and saved rinks stored in your account, and') +
       ' every rink report, photo and review you sent. It can\u2019t be undone.</p>' +
       '<p class="muted small">Your profile and saved rinks stay on this phone. Feedback you sent stays, without your account on it.</p>' +
-      '<div class="btnrow"><button type="button" class="btn pri" data-act="acctdelete">Delete my account</button><button type="button" class="btn" data-act="hub" data-v="main">Cancel</button></div>';
+      '<div class="btnrow"><button type="button" class="btn hold" data-act="acctdelete" aria-describedby="holdtip">Hold to delete<span class="holdfill" aria-hidden="true">Hold to delete</span></button><button type="button" class="btn" data-act="hub" data-v="main">Cancel</button></div>' +
+      '<p class="muted small" id="holdtip">Press and hold for 2 seconds to delete. <button type="button" class="linkbtn" data-act="acctask">Can\u2019t hold? Confirm another way</button></p>';
   }
+  // Deleting takes a 2-second press, so a slip can't do it. A keyboard (and the link under the button) asks instead.
+  var hold = null, HOLD_MS = 2000; // the same as .holding .holdfill in styles.css
+  function endHold() {
+    if (!hold) return;
+    clearTimeout(hold.timer); hold.btn.classList.remove('holding'); hold = null;
+  }
+  document.addEventListener('pointerdown', function (e) {
+    var b = e.target.closest('.hold');
+    endHold();
+    if (!b || b.disabled || e.button !== 0 || !e.isPrimary) return;
+    hold = { btn: b, x: e.clientX, y: e.clientY, timer: setTimeout(function () {
+      endHold();
+      if (b.isConnected && sheet.open && sb && user) deleteAccount();
+    }, HOLD_MS) };
+    b.classList.add('holding');
+  });
+  // Letting go, sliding off, scrolling or leaving the app all call it off.
+  document.addEventListener('pointermove', function (e) { if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 24) endHold(); });
+  ['pointerup', 'pointercancel', 'visibilitychange'].forEach(function (n) { document.addEventListener(n, endHold); });
+  document.addEventListener('contextmenu', function (e) { if (e.target.closest('.hold')) e.preventDefault(); });
+  function askDelete() { if (sb && user && confirm('Delete your account for good? This can\u2019t be undone.')) deleteAccount(); }
   function deleteAccount() {
     var b = document.querySelector('[data-act="acctdelete"]');
     if (b) { b.disabled = true; b.textContent = 'Deleting\u2026'; }
@@ -417,6 +439,26 @@
   function rv(k) { return rewardsCfg && rewardsCfg[k] != null ? rewardsCfg[k] : (REWARD_DEFAULTS[k] || 0); }
   function errText(err) { return (err && err.message) || 'Something went wrong. Try again.'; }
   // A short message above the tab bar, in place of the browser's alert box.
+  // ---------- Small moments of motion (the rest is in styles.css, and the sheet's own is in sheet.js) ----------
+  var EASE_OUT = 'cubic-bezier(.23, 1, .32, 1)', calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+  function play(el, from, to, ms) { if (el && el.animate) el.animate([from, to], { duration: ms, easing: EASE_OUT }); }
+  // A new page in the open sheet comes in from the right, or from the left when going back. Reduced motion only fades it.
+  function turnPage(back) {
+    play(document.getElementById('sheet-body').firstElementChild,
+      calm.matches ? { opacity: 0 } : { opacity: 0, transform: 'translateX(' + (back ? -12 : 12) + 'px)' },
+      calm.matches ? { opacity: 1 } : { opacity: 1, transform: 'none' }, 200);
+  }
+  // Runs after the screen has been redrawn, because Home and the profile replace the heart that was tapped.
+  function popFav(id) {
+    var on = isFav(id);
+    document.querySelectorAll('[data-act="fav"]').forEach(function (b) {
+      if (b.dataset.id !== id) return;
+      var ico = b.querySelector('.ico');
+      play(ico, { fillOpacity: on ? 0 : 1 }, { fillOpacity: on ? 1 : 0 }, 160);
+      if (on && !calm.matches) play(ico, { transform: 'scale(.85)' }, { transform: 'none' }, 200);
+    });
+  }
+
   var toastTimer = 0;
   function toast(text) {
     var el = document.getElementById('toast');
@@ -561,7 +603,11 @@
       return sb.rpc('set_avatar', { p_avatar: c });
     }).then(function (res) {
       if (res.error) throw res.error;
-      setMe(res.data); acctView = 'main'; profMsg = ''; renderAcct(); sheet.scrollTop = 0;
+      setMe(res.data); acctView = 'main'; profMsg = ''; renderAcct();
+      var pav = document.querySelector('#acct .pav');
+      if (need.length && pav) pav.classList.add('bought');
+      sheet.scrollTop = 0;
+      if (!need.length) turnPage(true);
     }).catch(function (err) { profMsg = errText(err); avRedraw(); });
   }
 
@@ -1115,7 +1161,12 @@
     nudge.watch = null; nudge.timer = null; nudge.rink = null; nudge.last = null;
   }
   document.addEventListener('visibilitychange', function () { if (document.hidden) stopNudge(); else startNudge(); });
-  function hideNudge() { var n = document.getElementById('nudge'); if (n) n.remove(); }
+  function hideNudge() {
+    var n = document.getElementById('nudge');
+    if (!n) return;
+    n.removeAttribute('id'); n.inert = true; n.classList.add('bye'); // it leaves the way it came, then goes
+    setTimeout(function () { n.remove(); }, 220);
+  }
   function showNudge(r) {
     if (!r || sheet.open || document.getElementById('nudge')) return;
     var today = now().date, asked = store.get('rr:nudged', {});
@@ -1129,7 +1180,7 @@
       '<button type="button" class="btn small" data-act="nudgeno">Not now</button>' +
       '<button type="button" class="linkbtn mutedbtn" data-act="nudgeoff">Stop asking</button></div>';
     document.body.appendChild(n);
-    setTimeout(function () { if (n.parentNode) n.remove(); }, 3 * 60000);
+    setTimeout(function () { if (n.id) hideNudge(); }, 3 * 60000);
   }
 
   // ---------- Reminders with the app closed (phone apps only) ----------
@@ -2094,7 +2145,7 @@
     } else {
       profile().name = name; profile().age = age; F.kinds = kinds.slice(); F.ages = groups; saveFilters();
     }
-    saveProfiles(); homeDay = null; hubView = 'main'; drawHub(); sheet.scrollTop = 0; rerender();
+    saveProfiles(); homeDay = null; hubView = 'main'; drawHub(); sheet.scrollTop = 0; turnPage(true); rerender();
   }
   function deleteProfile() {
     var p = profile();
@@ -2634,7 +2685,7 @@
     var b = e.target.closest('[data-act]');
     if (!b) return;
     var act = b.dataset.act;
-    var keepScroll = window.scrollY;
+    var keepScroll = window.scrollY, inSheet = sheet.open;
     switch (act) {
       case 'sess': openSession(+b.dataset.i); return;
       case 'closesheet': closeSheet(); return;
@@ -2643,6 +2694,7 @@
         toggleFav(b.dataset.id); syncFav(b.dataset.id);
         if (hubOpen()) { var hs = sheet.scrollTop; drawHub(); sheet.scrollTop = hs; }
         if (curHash() === 'home') { rerender(); window.scrollTo(0, keepScroll); }
+        popFav(b.dataset.id);
         return;
       case 'homeday':
         homeDay = b.dataset.d; exLimit = 40; rerender();
@@ -2712,6 +2764,8 @@
         if (hv === 'idea' || hv === 'problem') { if (fbSent !== hv) fbDraft = fbView === hv ? fbDraft : ''; fbView = hv; fbSent = ''; }
         if (hv === 'inbox') inbox = null;
         if (hubOpen()) { hubView = hv; hubMsg = ''; hubNote = ''; drawHub(); sheet.scrollTop = 0; } else openHub(hv);
+        // Rows lead further in; every other button here goes back.
+        if (inSheet) turnPage(!b.classList.contains('mrow'));
         return;
       case 'hublocate': locate(function () { if (hubOpen() && hubView === 'rinks') drawHub(); }); return;
       case 'pkind': b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); return;
@@ -2719,8 +2773,8 @@
       case 'fbdone': feedbackDone(b); return;
       case 'shareapp': shareApp(); return;
       case 'pdel': deleteProfile(); return;
-      case 'account': acctView = 'main'; profMsg = ''; afterGuest = null; openAccount(); return;
-      case 'pview': openProfileView(b.dataset.v); return;
+      case 'account': acctView = 'main'; profMsg = ''; afterGuest = null; openAccount(); if (inSheet) turnPage(false); return;
+      case 'pview': openProfileView(b.dataset.v); if (inSheet) turnPage(b.dataset.v === 'main'); return;
       case 'avtab': draftTab = b.dataset.v; avRedraw(); return;
       case 'avset':
         draft[b.dataset.k] = /^(bg|skin|hairColor|color|jersey)$/.test(b.dataset.k) ? +b.dataset.v : b.dataset.v;
@@ -2728,7 +2782,7 @@
         avRedraw(); return;
       case 'avsave': saveLook(); return;
       case 'photodel': if (confirm('Remove your profile photo?')) deleteMyPhoto(); return;
-      case 'review': openReview(); return;
+      case 'review': openReview(); if (inSheet) turnPage(false); return;
       case 'amenedit': openAmenEdit(b.dataset.id); return;
       case 'amenk':
         var ak = amenDraft.keys, ai = ak.indexOf(b.dataset.v);
@@ -2763,7 +2817,8 @@
       case 'repdel': deleteReport(b); return;
       case 'google': if (sb) signInGoogle(); return;
       case 'signout': if (sb) signOut(); return;
-      case 'acctdelete': if (sb && user) deleteAccount(); return;
+      case 'acctdelete': if (e.detail === 0) askDelete(); return; // a keyboard; fingers and mice hold it instead
+      case 'acctask': askDelete(); return;
       case 'guest': if (sb) startGuest(); return;
       case 'guestout': if (sb) { afterGuest = null; signOut(); } return;
       case 'acctretry': acctSent = ''; acctMsg = ''; renderAcct(); return;
