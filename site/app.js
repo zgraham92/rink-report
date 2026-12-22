@@ -216,7 +216,7 @@
     if (event === 'SIGNED_OUT') { linked = null; store.set('rr:linked', null); }
     if (!user) { me = null; blocks = []; myPhotoUrl = null; acctView = 'main'; applySignin(); refreshAcct(); return; }
     // Guests (anonymous sign-in) keep their profiles on this phone only.
-    if (before !== user.id) { me = null; if (!user.is_anonymous) pull(); loadMe(); loadBlocks().then(function () { if (blocks.length) reloadPosts(); }); }
+    if (before !== user.id) { me = null; if (!user.is_anonymous) pull(); loadMe(); loadBlocks().then(function () { if (blocks.length || isDemo()) reloadPosts(); }); }
   }
   function copyProfile(p) { return { id: p.id, name: p.name, age: null, favs: (p.favs || []).slice(), kinds: (p.kinds || []).slice(), ages: (p.ages || []).slice() }; }
   function mergeProfiles(remote, local) {
@@ -285,6 +285,12 @@
     } else if (user) {
       h += renderProfile(msg);
       if (acctView === 'avatar' || acctView === 'photo') { el.innerHTML = h; bindFile('pphoto', uploadMyPhoto); return; }
+    } else if (isDemoEmail(acctSent)) {
+      h += msg + '<p>This is the demo account for app store reviewers. Type the password from the review notes.</p>' +
+        '<form id="dform"><input type="email" autocomplete="username" value="' + DEMO_EMAIL + '" hidden>' +
+        '<label class="flabel" for="apass">Password</label>' +
+        '<input type="password" id="apass" autocomplete="current-password" autocapitalize="off" spellcheck="false" required>' +
+        '<div class="btnrow"><button type="submit" class="btn pri">Sign in</button><button type="button" class="btn" data-act="acctretry">Use a different email</button></div></form>';
     } else if (acctSent && NATIVE) {
       // In the phone apps, people type the code from the email (a link in the email would open the website instead).
       h += msg + '<p>We emailed a sign-in code to <b>' + esc(acctSent) + '</b>. Type it here.</p>' +
@@ -315,6 +321,20 @@
     el.innerHTML = h;
   }
   var GLOGO = '<svg viewBox="0 0 48 48" aria-hidden="true" width="18" height="18"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+  // App Store and Google Play reviewers can't get our emails, so typing this one address asks for a password instead
+  // of sending a code. The address can't exist (.example is reserved), and its password is set in the Supabase
+  // dashboard: never put it here. What it sends is hidden from everyone else by supabase/10_reviewer.sql.
+  var DEMO_EMAIL = 'reviewer@rinkreport.example';
+  function isDemoEmail(email) { return String(email || '').trim().toLowerCase() === DEMO_EMAIL; }
+  function isDemo() { return !!user && isDemoEmail(user.email); }
+  // The database hides the reviewer account's own posts. Show them to the reviewer as anyone else would see theirs, but labelled.
+  function showDemo(list, mine) {
+    if (isDemo()) list.forEach(function (x) { if (x.hidden && mine(x)) { x.hidden = false; x.demo = true; } });
+    return list;
+  }
+  function ownRep(x) { return x.user_id === user.id; }
+  function ownRev(x) { return x.mine; }
+  var DEMO_TAG = '<span class="rt w">Demo: only you see this</span>';
   function signInGoogle() {
     acctMsg = '';
     sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: home() } }).then(function (res) {
@@ -324,6 +344,7 @@
   function signInEmail() {
     var email = document.getElementById('aemail').value.trim();
     if (!email) return;
+    if (isDemoEmail(email)) { acctMsg = ''; acctSent = DEMO_EMAIL; renderAcct(); document.getElementById('apass').focus(); return; }
     var btn = document.querySelector('#aform button[type=submit]');
     btn.disabled = true; btn.textContent = 'Sending\u2026';
     sb.auth.signInWithOtp({ email: email, options: { emailRedirectTo: home() } }).then(function (res) {
@@ -352,6 +373,15 @@
     return h + '<p>Your rink reports and reviews show as <b>' + esc(me.username) + '</b> ' + '<span class="gtag">Guest</span>. Guests don\u2019t earn icebucks or get an avatar.</p>' +
       '<p class="muted small">Want your own username, an avatar and icebucks? Sign in with ' + (NATIVE ? 'your email' : 'Google or your email') + '. Anything you sent as a guest stays up under your guest name, but you won\u2019t be able to change it after you sign in.</p>' +
       '<div class="btnrow"><button type="button" class="btn pri" data-act="guestout">Sign in or create an account</button><button type="button" class="btn" data-act="closesheet">Close</button></div>';
+  }
+  function signInPassword() {
+    var input = document.getElementById('apass'), btn = document.querySelector('#dform button[type=submit]');
+    if (!input.value) return;
+    btn.disabled = true; btn.textContent = 'Checking\u2026';
+    sb.auth.signInWithPassword({ email: DEMO_EMAIL, password: input.value }).then(function (res) {
+      if (res.error) { acctMsg = /invalid/i.test(res.error.message) ? 'That password didn\u2019t work. Check it and try again.' : 'Sign-in didn\u2019t work: ' + res.error.message; renderAcct(); return; }
+      acctMsg = ''; acctSent = ''; renderAcct();
+    }, function (err) { acctMsg = errText(err); renderAcct(); });
   }
   function verifyCode() {
     var input = document.getElementById('acode'), btn = document.querySelector('#cform button[type=submit]');
@@ -742,7 +772,7 @@
     }).then(function (res) {
       if (res.error) throw res.error;
       var by = {};
-      res.data.forEach(function (x) { if (!x.hidden) (by[x.rink_id] = by[x.rink_id] || []).push(x); });
+      showDemo(res.data, ownRep).forEach(function (x) { if (!x.hidden) (by[x.rink_id] = by[x.rink_id] || []).push(x); });
       live = { at: Date.now(), by: by, busy: false, pending: false };
       if (map && !mapwrap.hidden) drawMarkers();
       liveRefresh();
@@ -800,7 +830,7 @@
       });
     }).then(function (res) {
       if (res.error) throw res.error;
-      var entry = { at: Date.now(), list: res.data, urls: {} };
+      var entry = { at: Date.now(), list: showDemo(res.data, ownRep), urls: {} };
       repCache[id] = entry;
       var paths = res.data.filter(function (r) { return r.photo_path && (r.photo_status === 'approved' || (user && r.user_id === user.id && r.photo_status === 'pending')); })
         .map(function (r) { return r.photo_path; });
@@ -832,6 +862,7 @@
   function repCard(r, urls) {
     var p = r.players || {}, mine = !!user && r.user_id === user.id, url = r.photo_path && urls[r.photo_path], extra = [];
     if (r.hidden) extra.push('<span class="rt w">Hidden after flags</span>');
+    if (r.demo) extra.push(DEMO_TAG);
     if (mine && r.photo_status === 'pending') extra.push('<span class="rt w">Photo waiting for approval</span>');
     if (mine && r.photo_status === 'rejected') extra.push('<span class="rt w">Photo not approved</span>');
     return '<div class="rcard repc"><div class="repav">' + Avatar.svg(p.avatar) + '</div><div class="repbody">' +
@@ -865,6 +896,8 @@
     return '<button type="button" class="btn' + (pri ? ' pri' : '') + '" ' + (repFrom != null ? 'data-act="sess" data-i="' + repFrom + '"' : 'data-act="closesheet"') + '>' + label + '</button>';
   }
   function checkNear(r, done) {
+    // Reviewers are nowhere near Toronto, and nobody else sees what they send.
+    if (isDemo()) { done(true, 0); return; }
     if (!navigator.geolocation) { done(false, 'Your browser can\u2019t share a location, so it can\u2019t check you\u2019re at the rink.'); return; }
     navigator.geolocation.getCurrentPosition(function (p) {
       loc = { lat: p.coords.latitude, lng: p.coords.longitude };
@@ -930,7 +963,8 @@
       return;
     }
     el.innerHTML = '<h2 id="sheet-title" style="margin:0">Rink report</h2><p class="muted small" style="margin:2px 0 12px">' + esc(r ? r.name : '') +
-      ' \u00b7 you\u2019re ' + fmtKm(d.near) + ' away. Tap what you see, then send.</p>' + warn(d.err) +
+      (isDemo() ? '</p><p class="note">Demo account: you can send a report from anywhere, and only you will see it. Everyone else has to be within ' + NEAR_KM + ' km of the rink.</p>'
+        : ' \u00b7 you\u2019re ' + fmtKm(d.near) + ' away. Tap what you see, then send.</p>') + warn(d.err) +
       tagGroup('ice', 'Ice', ICE) + tagGroup('crowd', 'How busy', CROWD) + tagGroup('open', 'Is it open?', OPEN) +
       '<details class="more" id="repmore"' + (d.more || d.note || d.photo ? ' open' : '') + '><summary>Add a note or photo' + (isGuest() ? '' : ' for more icebucks') + '</summary>' +
       '<label class="flabel" for="repnote" style="margin-top:8px">Note</label><textarea id="repnote" maxlength="500" placeholder="For example: Nets are out and the ice was just flooded">' + esc(d.note) + '</textarea>' +
@@ -1277,7 +1311,7 @@
     if (c && !force && Date.now() - c.at < 60000) { drawReviews(id); return; }
     (sb ? Promise.resolve() : startAuth()).then(function () { return sb.rpc('rink_reviews', { p_rink: id }); }).then(function (res) {
       if (res.error) throw res.error;
-      var list = res.data || [], vis = list.filter(function (x) { return !x.hidden; });
+      var list = showDemo(res.data || [], ownRev), vis = list.filter(function (x) { return !x.hidden; });
       revCache[id] = { at: Date.now(), list: list };
       if (stats && !partRevs(id)) {
         var sum = 0; vis.forEach(function (x) { sum += x.stars; });
@@ -1319,6 +1353,7 @@
   function revRow(x, rink) {
     var made = torTime(x.created_at), edited = new Date(x.updated_at) - new Date(x.created_at) > 60000, extra = [];
     if (x.hidden) extra.push('<span class="rt w">Hidden after flags</span>');
+    if (x.demo) extra.push(DEMO_TAG);
     return '<div class="rev"><div class="repav sm">' + Avatar.svg(x.avatar) + '</div><div class="repbody">' +
       '<div class="revby"><span class="who">' + whoName(x, x.mine) + '</span><span>' + esc(edited ? 'Edited ' + torTime(x.updated_at).mon : made.mon) + '</span></div>' +
       starRow(x.stars) +
@@ -2835,6 +2870,7 @@
   document.addEventListener('submit', function (e) {
     if (e.target.id === 'pform') { e.preventDefault(); saveProfileForm(e.target); }
     if (e.target.id === 'aform') { e.preventDefault(); if (sb) signInEmail(); }
+    if (e.target.id === 'dform') { e.preventDefault(); if (sb) signInPassword(); }
     if (e.target.id === 'cform') { e.preventDefault(); if (sb) verifyCode(); }
     if (e.target.id === 'uform') { e.preventDefault(); if (sb) saveUsername(); }
   });
