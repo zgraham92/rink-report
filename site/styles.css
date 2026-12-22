@@ -33,6 +33,14 @@
 }
 
 * { box-sizing: border-box; }
+/* Barlow, kept in the app so it looks right offline and nothing is asked of Google (SIL Open Font License, fonts/LICENSE.txt) */
+@font-face { font-family: "Barlow"; font-weight: 400; font-display: swap; src: url(fonts/barlow-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 500; font-display: swap; src: url(fonts/barlow-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 600; font-display: swap; src: url(fonts/barlow-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 700; font-display: swap; src: url(fonts/barlow-latin-700-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap; src: url(fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap; src: url(fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
+
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0; background: var(--bg); color: var(--tx);
@@ -54,7 +62,7 @@ button { font: inherit; color: inherit; }
   padding: calc(env(safe-area-inset-top, 0px) + 14px) max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
 }
 .brand {
-  font: 700 1.45rem/1 var(--display); letter-spacing: .3px; color: var(--tx); text-decoration: none;
+  font: 700 1.45rem/1 var(--display); color: var(--tx); text-decoration: none;
   border-bottom: 3px solid var(--hi); padding-bottom: 2px;
 }
 .pbtn {
@@ -103,7 +111,7 @@ h3 { font-size: 1.2rem; }
 }
 .chip[aria-pressed="true"] { background: var(--ac); border-color: var(--ac); color: var(--acx); }
 .seg { display: inline-flex; border: 1px solid var(--ln); border-radius: 8px; overflow: hidden; background: var(--card); }
-.seg button { border: 0; background: none; padding: 7px 12px; min-height: 44px; font-size: .9rem; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.seg button { border: 0; background: none; padding: 7px 12px; min-height: 44px; font-size: .9rem; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .seg button + button { border-left: 1px solid var(--ln); }
 .seg button[aria-pressed="true"] { background: var(--ac); color: var(--acx); }
 .gbtn { width: 100%; gap: 10px; }
@@ -256,7 +264,19 @@ dialog#sheet {
   margin: auto auto 0; border-radius: 14px 14px 0 0; background: var(--card); color: var(--tx);
 }
 @media (min-width: 640px) { dialog#sheet { margin: auto; border-radius: 14px; } }
-dialog#sheet::backdrop { background: rgba(5, 12, 18, .45); }
+/* sheet.js moves the sheet. #scrim dims the page in step with it, so the built-in backdrop stays clear. */
+dialog#sheet { overscroll-behavior: contain; position: fixed; }
+dialog#sheet:focus-visible { outline: none; }
+dialog#sheet::backdrop { background: transparent; }
+dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2001; pointer-events: none; }
+#scrim { display: none; position: fixed; inset: 0; z-index: 2000; pointer-events: none; background: rgba(5, 12, 18, .45); }
+#scrim.on { display: block; }
+@media (pointer: coarse) { html:has(#sheet[open]) { overflow: hidden; } }
+@media (max-width: 639px) {
+  /* Colour below the bottom edge, for when the sheet is pulled up a little too far. */
+  dialog#sheet { box-shadow: 0 80px 0 var(--card); }
+  dialog#sheet::before { content: ""; position: absolute; top: 7px; left: 50%; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: var(--mu); opacity: .45; }
+}
 #sheet-body { padding: 18px max(18px, env(safe-area-inset-left, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)); }
 .when { font: 700 1.6rem/1.1 var(--display); margin: 6px 0 2px; font-variant-numeric: tabular-nums; }
 
@@ -355,7 +375,7 @@ dialog#sheet::backdrop { background: rgba(5, 12, 18, .45); }
   display: flex; flex-direction: column; justify-content: center; text-align: center;
   padding: 10px 4px; border-radius: 12px; background: var(--tile); color: var(--tilex);
 }
-.tlt b { display: block; font: 700 1.25rem/1.1 var(--display); letter-spacing: .5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tlt b { display: block; font: 700 1.25rem/1.1 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tlt small { display: block; color: var(--tilemu); font-size: .8rem; white-space: nowrap; margin-top: 2px; }
 .tl.on .tlt { box-shadow: inset 0 0 0 3px var(--hi); }
 .tlc { display: block; min-width: 0; padding: 12px 14px; background: var(--card); border: 1px solid var(--ln); border-radius: 16px; }
@@ -523,6 +543,8 @@ dialog#sheet::backdrop { background: rgba(5, 12, 18, .45); }
   background: var(--card); color: var(--tx); border: 1px solid var(--ln); border-left: 4px solid var(--hi); border-radius: 12px;
   padding: 12px 14px; box-shadow: 0 8px 26px rgba(5, 12, 18, .25);
 }
+.nudge { transition: opacity .25s ease-out, translate .3s cubic-bezier(.2, .8, .2, 1); }
+@starting-style { .nudge { opacity: 0; translate: 0 16px; } }
 .nudge p { margin: 0 0 10px; }
 .nudge .btnrow { margin: 0; flex-wrap: wrap; align-items: center; }
 .toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
@@ -597,3 +619,6 @@ body::after {
   background: var(--card); color: var(--tx); border: 1px solid var(--ln); border-left: 4px solid var(--bad); border-radius: 12px;
   margin: 0; padding: 12px 14px; box-shadow: 0 8px 26px rgba(5, 12, 18, .25); font-size: .95rem;
 }
+
+/* People who ask their phone for more contrast get full-strength text and clear edges. */
+@media (prefers-contrast: more) { :root:root:root { --mu: var(--tx); --ln: var(--tx); } }
