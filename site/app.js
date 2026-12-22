@@ -129,7 +129,7 @@
   }
   function saveProfiles() {
     store.set('rr:profiles', profiles); store.set('rr:profile', curId); store.set('rr:pmod', Date.now());
-    push();
+    push(); syncReminders();
   }
   useProfile(curId);
   var loc = null, locMsg = '';
@@ -225,7 +225,7 @@
       else if (remote && linked !== user.id) profiles = mergeProfiles(remote, profiles);
       linked = user.id; store.set('rr:linked', linked);
       store.set('rr:profiles', profiles);
-      useProfile(curId); store.set('rr:profile', curId);
+      useProfile(curId); store.set('rr:profile', curId); syncReminders();
       acctMsg = '';
       if (upload) { store.set('rr:pmod', Date.now()); push(true); }
       rerender(); refreshAcct();
@@ -1055,8 +1055,79 @@
     document.body.appendChild(n);
     setTimeout(function () { if (n.parentNode) n.remove(); }, 3 * 60000);
   }
+
+  // ---------- Reminders with the app closed (phone apps only) ----------
+  // The app hands the saved rinks to the phone, which watches a 100 m circle around each and shows a notification after 5 minutes
+  // there. The native side is ios/App/App/RinkReminders.swift and RinkReminders.java; both have the same methods. bg is what the
+  // phone allows: location 'always', 'whenInUse', 'approx', 'denied' or 'prompt'; notifications 'granted', 'denied' or 'prompt'.
+  var bg = null, bgBusy = false, bgSent = null;
+  function phone(method, options) { return window.Capacitor.nativePromise('RinkReminders', method, options || {}); }
+  function bgReady() { return !!bg && bg.location === 'always' && bg.notifications === 'granted'; }
+  function syncReminders() {
+    if (!NATIVE || !rinkList.length) return;
+    var list = !nudgeOn() ? [] : favs.map(function (id) { return rinks[id]; }).filter(function (r) { return r && r.lat != null; })
+      .map(function (r) { return { id: String(r.id), name: r.name, lat: r.lat, lng: r.lng }; });
+    var key = JSON.stringify(list) + (bg ? bg.location : '');
+    if (key === bgSent) return;
+    bgSent = key;
+    phone('setRinks', { rinks: list }).catch(function () { bgSent = null; });
+  }
+  function setBg(s) { bg = s; syncReminders(); if (hubOpen() && (hubView === 'remind' || hubView === 'main')) drawHub(); }
+  function checkBg() { if (NATIVE) phone('status').then(setBg, function () {}); }
+  function openReminder(id) { if (id && rinks[id]) { hideNudge(); openReportForm(id); } }
+  function startReminders() {
+    if (!NATIVE) return;
+    window.Capacitor.addListener('RinkReminders', 'reminderTap', function (e) { openReminder(e && e.rinkId); });
+    phone('takeTapped').then(function (e) { openReminder(e && e.rinkId); }, function () {});
+    checkBg();
+    // Permissions may have changed in the phone's settings while the app was in the background.
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) checkBg(); });
+  }
+  function askReminders() {
+    if (bgBusy) return;
+    store.set('rr:nudge', true); bgBusy = true; drawHub();
+    phone('ask').then(function (s) { bgBusy = false; store.set('rr:bgasked', true); setBg(s); startNudge(true); },
+      function () { bgBusy = false; hubMsg = 'Reminders couldn\u2019t be turned on. Try again.'; if (hubOpen()) drawHub(); });
+  }
+  function hubRemind() {
+    var on = nudgeOn(), ready = on && bgReady(), h = HUBBACK + '<h2 id="sheet-title">Report reminders</h2>' + warn(hubMsg);
+    h += '<p style="margin:6px 0 0">After 5 minutes at one of your saved rinks, your phone reminds you to send a rink report.</p>' +
+      // Google Play and Apple both need this said before the phone's own location question appears.
+      '<p style="margin:10px 0 0">Rink Report uses your location to do this <b>even when the app is closed or not in use</b>. The check happens on your phone, and your location is never sent to us or saved.</p>';
+    if (!favs.length) {
+      return h + '<p class="note" style="margin-top:14px">Save a rink first, so your phone knows where to remind you.</p>' +
+        '<div class="btnrow"><button type="button" class="btn pri" data-act="hub" data-v="rinks">Choose my rinks</button></div>';
+    }
+    if (ready) {
+      return h + '<p class="note" role="status" style="margin-top:14px">Reminders are on for ' + (favs.length === 1 ? 'your saved rink' : 'your ' + favs.length + ' saved rinks') + '.</p>' +
+        (window.Capacitor.getPlatform() === 'ios' && favs.length > 20 ? '<p class="muted small">iPhones can watch 20 places, so reminders cover the first 20 rinks you saved.</p>' : '') +
+        '<div class="btnrow"><button type="button" class="btn" data-act="bgoff">Turn off reminders</button></div>';
+    }
+    var fix = '', loca = bg && bg.location;
+    if (on && loca && loca !== 'prompt' && !bgBusy) {
+      if (loca === 'denied') fix = 'Location is off for Rink Report. In Settings, set Location to Always.';
+      else if (loca === 'approx') fix = 'Reminders need your precise location. In Settings, turn on Precise Location for Rink Report.';
+      else if (loca === 'always') fix = bg.notifications === 'denied' ? 'Notifications are off for Rink Report. Turn them on in Settings.' : '';
+      else if (store.get('rr:bgasked', false)) fix = 'Right now reminders only work while the app is open. In Settings, set Location to Always.';
+      if (window.Capacitor.getPlatform() === 'android') fix = fix.replace('to Always', 'to Allow all the time').replace('Precise Location', 'Use precise location');
+    }
+    return h + (fix ? '<p class="warn" role="status" style="margin-top:14px">' + fix + '</p>' : '') +
+      '<div class="btnrow">' + (fix ? '<button type="button" class="btn pri" data-act="bgsettings">Open Settings</button>' :
+        '<button type="button" class="btn pri" data-act="bgon"' + (bgBusy ? ' disabled' : '') + '>' + (bgBusy ? 'Waiting for your answer\u2026' : 'Continue') + '</button>') +
+      (on && fix ? '<button type="button" class="btn" data-act="bgoff">Turn off reminders</button>' : '') + '</div>' +
+      (fix ? '' : '<p class="muted small" style="margin:12px 0 0">Your phone asks about location first, then notifications. Choose ' +
+        (window.Capacitor.getPlatform() === 'android' ? '\u201cAllow all the time\u201d' : '\u201cChange to Always Allow\u201d') + ' to get reminders with the app closed.</p>');
+  }
+  function remindRow() {
+    if (!NATIVE) {
+      return mrow('nudgeset', '', ICON.check, 'Report reminders: ' + (nudgeOn() ? 'On' : 'Off'),
+        nudgeOn() ? 'Asks for a report after 5 minutes at a rink, with the app open' : 'Tap to have the app ask when you\u2019re at a rink');
+    }
+    return mrow('hub', 'remind', ICON.check, 'Report reminders: ' + (nudgeOn() ? 'On' : 'Off'),
+      !nudgeOn() ? 'Get reminded when you\u2019re at a saved rink' : bgReady() ? 'After 5 minutes at a saved rink, even with the app closed' : 'Only with the app open. Tap to change');
+  }
   function setNudge(on) {
-    store.set('rr:nudge', on);
+    store.set('rr:nudge', on); syncReminders();
     if (!on) { stopNudge(); hideNudge(); return; }
     if (!navigator.geolocation) return;
     // Turning it on is the one time it asks for location, so the browser's question comes right after the person's tap.
@@ -1848,7 +1919,7 @@
     if (!el) return;
     var v = hubView;
     el.innerHTML = v === 'rinks' ? hubRinks() : (v === 'prefs' || v === 'new') ? hubPrefs(v === 'new') :
-      (v === 'idea' || v === 'problem') ? hubFeedback(v) : v === 'inbox' ? hubInbox() : hubMain();
+      (v === 'idea' || v === 'problem') ? hubFeedback(v) : v === 'inbox' ? hubInbox() : v === 'remind' && NATIVE ? hubRemind() : hubMain();
   }
   var HUBBACK = '<button type="button" class="hback" data-act="hub" data-v="main">\u2039 Profile</button>';
   function initial(name) { return esc((Array.from(name || '?')[0] || '?').toUpperCase()); }
@@ -1872,8 +1943,7 @@
     h += '<div class="menu">' +
       mrow('hub', 'rinks', HEART, 'My rinks', favs.length ? favs.length + ' saved' : 'None saved yet') +
       mrow('hub', 'prefs', ICON.person, 'My skater', (signed ? 'Your look \u00b7 ' : '') + (kinds.length ? kinds.join(', ') : 'All activities')) +
-      (signinOn && SB_URL ? mrow('nudgeset', '', ICON.check, 'Report reminders: ' + (nudgeOn() ? 'On' : 'Off'),
-        nudgeOn() ? 'Asks for a report after 5 minutes at a rink, with the app open' : 'Tap to have the app ask when you\u2019re at a rink') : '') +
+      (signinOn && SB_URL ? remindRow() : '') +
       (signinOn && !user ? mrow('account', '', ICON.person, 'Sign in', 'Earn icebucks, build an avatar and send rink reports, or continue as a guest') : '') +
       (signinOn && guest ? mrow('account', '', ICON.person, 'Sign in or create an account', 'Sign in to earn icebucks, build an avatar and more') : '') +
       (me && me.admin ? mrow('review', '', ICON.check, 'Review reports and reviews', 'Photos, flagged reports and flagged reviews') + mrow('hub', 'inbox', ICON.inbox, 'Feedback inbox', 'Messages sent from the app') : '') +
@@ -2560,6 +2630,9 @@
       case 'nudgeno': hideNudge(); return;
       case 'nudgeoff': hideNudge(); setNudge(false); return;
       case 'nudgeset': setNudge(!nudgeOn()); drawHub(); return;
+      case 'bgon': askReminders(); return;
+      case 'bgoff': setNudge(false); drawHub(); return;
+      case 'bgsettings': phone('openSettings').catch(function () {}); return;
       case 'reptag': repDraft[b.dataset.k] = repDraft[b.dataset.k] === b.dataset.v ? null : b.dataset.v; repDraft.err = ''; drawReportForm(); return;
       case 'repsend': sendReport(); return;
       case 'repphotodel': repDraft.photo = null; if (repDraft.photoUrl) URL.revokeObjectURL(repDraft.photoUrl); repDraft.photoUrl = null; drawReportForm(); return;
@@ -2647,6 +2720,7 @@
       route();
       loadAmenFix();
       startNudge();
+      startReminders();
       if (navigator.permissions && navigator.permissions.query) {
         navigator.permissions.query({ name: 'geolocation' }).then(function (p) { if (p.state === 'granted') locate(rerender); }, function () {});
       }
