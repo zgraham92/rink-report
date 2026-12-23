@@ -125,7 +125,7 @@ h3 { font-size: 1.2rem; }
 .or { display: flex; align-items: center; gap: 10px; color: var(--mu); font-size: .85rem; margin: 14px 0; }
 .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--ln); }
 textarea { min-height: 120px; resize: vertical; }
-input[type="search"], input[type="text"], input[type="email"], input[type="number"], input[type="url"], input[type="date"], input[type="time"], select, textarea {
+input[type="search"], input[type="text"], input[type="email"], input[type="password"], input[type="number"], input[type="url"], input[type="date"], input[type="time"], select, textarea {
   width: 100%; font: inherit; color: var(--tx); background: var(--card);
   border: 1px solid var(--field); border-radius: 8px; padding: 11px 12px;
 }

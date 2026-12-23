@@ -118,7 +118,8 @@ begin
   on conflict (rink_id, part, words) do update set last_seen = excluded.last_seen;
   delete from public.closure_alert_seen where last_seen < p_generated - interval '7 days';
   delete from public.closure_alert_phones where updated_at < p_now - interval '365 days';
-  update public.closure_alert_setup set last_copy = p_generated;
+  -- There is only one row, but Supabase refuses an update with no "where" when the app or a function makes the call.
+  update public.closure_alert_setup set last_copy = p_generated where id;
 
   -- The very first list only sets the starting point: those closures aren't news.
   if prev is null then return '[]'; end if;
