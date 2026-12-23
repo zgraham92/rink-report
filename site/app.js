@@ -2214,7 +2214,8 @@
       h += (guest ? '' : '<div class="btnrow"><button type="button" class="btn" data-act="signout">Sign out</button><button type="button" class="btn" data-act="closesheet">Close</button></div>') +
         '<p class="small hubdel"><button type="button" class="linkbtn" data-act="pview" data-v="delete">Delete my ' + (guest ? 'guest ' : '') + 'account</button></p>';
     }
-    return h;
+    // The copyright line closes the page for everyone (the owner asked for it, in this company's name).
+    return h + '<p class="muted small hubcopy">Skate Scout \u00b7 \u00a9 2026 Gapp Works Inc</p>';
   }
   function pickRow(r) {
     var d = distOf(r), meta = [TYPE[r.type] || 'Rink'];
