@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Rink Report's privacy manifest. Keep it in step with site/privacy.html.
+<!-- Skate Scout's privacy manifest. Keep it in step with site/privacy.html.
      Collected (sent to Supabase, linked to the account, for app functionality only): email address, username,
      rink reports and reviews (other user content), report photos,
      feedback and problem messages with the screen and device they came from (customer support), and saved rinks, skating

@@ -1,4 +1,4 @@
-package ca.rinkreport.app;
+package ca.skatescout.app;
 
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;

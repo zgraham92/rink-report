@@ -1,4 +1,4 @@
-/* Rink Report: how the bottom sheet moves. It rises from the bottom edge, follows a finger pulling it down, and leaves the way it came.
+/* Skate Scout: how the bottom sheet moves. It rises from the bottom edge, follows a finger pulling it down, and leaves the way it came.
    app.js keeps calling sheet.showModal() and sheet.close(); this file adds the motion around them. Loaded before app.js. */
 (function () {
   'use strict';
