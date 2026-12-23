@@ -1253,7 +1253,7 @@
     var on = nudgeOn(), ready = on && bgReady(), h = HUBBACK + '<h2 id="sheet-title">Report reminders</h2>' + warn(hubMsg);
     h += '<p style="margin:6px 0 0">After 5 minutes at one of your saved rinks, your phone reminds you to send a rink report.</p>' +
       // Google Play and Apple both need this said before the phone's own location question appears.
-      '<p style="margin:10px 0 0">Skate Scout uses your location to do this <b>even when the app is closed or not in use</b>. The check happens on your phone, and your location is never sent to us or saved.</p>';
+      '<p style="margin:10px 0 0">Skate Scout collects location data to enable report reminders <b>even when the app is closed or not in use</b>. The check happens on your phone, and your location is never sent to us or saved.</p>';
     if (!favs.length) {
       return h + '<p class="note" style="margin-top:14px">Save a rink first, so your phone knows where to remind you.</p>' +
         '<div class="btnrow"><button type="button" class="btn pri" data-act="hub" data-v="rinks">Choose my rinks</button></div>';
