@@ -1,14 +1,15 @@
-/* Rink Report colours: Navy & Gold (chosen by the owner). --ac is the main colour, --acx text on it;
-   --hi is the gold highlight (brand underline, saved hearts, "on now"), --hix text on it;
+/* Skate Scout colours: Navy & Gold (chosen by the owner). --ac is the main colour, --acx text on it;
+   --hi is the gold highlight (saved hearts, "on now"), --hix text on it;
    --later colours map pins for sessions on another day; --tint is the soft fill behind icons and the current tab;
    --ok, --wn and --bad (with their pale backgrounds) colour report tags: good news, a heads-up, closed or packed;
-   --tile, --tilex and --tilemu are the scoreboard tiles that hold start times; --hitx is gold text on the page background (the date on Home).
+   --tile, --tilex and --tilemu are the scoreboard tiles that hold start times; --hitx is gold text on the page background (the date on Home);
+   --brand is "Scout" in the header: the logo's blue, gold in dark mode.
    Dark mode turns the main colour gold on navy. */
 :root {
   --bg: #f6f3ec; --card: #ffffff; --tx: #131d33; --mu: #596176; --ln: #e3ddcf;
   --ac: #1b3360; --acx: #f5c451; --hi: #b8820f; --hix: #131d33; --later: #1b3360;
   --tint: color-mix(in srgb, #1b3360 14%, transparent);
-  --tile: #14213d; --tilex: #f5c451; --tilemu: #aab4c8; --hitx: #8a6208;
+  --tile: #14213d; --tilex: #f5c451; --tilemu: #aab4c8; --hitx: #8a6208; --brand: #2a5294;
   --ok: #276f44; --okb: #e0f0e4; --wn: #8f5300; --wnb: #fbecd3; --bad: #a32020; --badb: #f9e0e0; --chip: #ece6d8; --field: #958c79;
   --display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
   --body: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -20,7 +21,7 @@
   :root:not([data-theme="light"]) {
     --bg: #0b1324; --card: #14203a; --tx: #eef1f8; --mu: #9ba7bf; --ln: #26365a;
     --ac: #f2c14e; --acx: #101a30; --hi: #f2c14e; --hix: #101a30; --later: #8fb0f0; --tint: #24355a;
-    --tile: #22355e; --tilex: #f2c14e; --tilemu: #a9b6cf; --hitx: #f2c14e;
+    --tile: #22355e; --tilex: #f2c14e; --tilemu: #a9b6cf; --hitx: #f2c14e; --brand: #f2c14e;
     --ok: #4cc99a; --okb: #11302a; --wn: #f0b35c; --wnb: #342710; --bad: #ff9b94; --badb: #3d1a22; --chip: #1c2a47; --field: #62759c;
     color-scheme: dark;
   }
@@ -28,7 +29,7 @@
 :root[data-theme="dark"] {
   --bg: #0b1324; --card: #14203a; --tx: #eef1f8; --mu: #9ba7bf; --ln: #26365a;
   --ac: #f2c14e; --acx: #101a30; --hi: #f2c14e; --hix: #101a30; --later: #8fb0f0; --tint: #24355a;
-    --tile: #22355e; --tilex: #f2c14e; --tilemu: #a9b6cf; --hitx: #f2c14e;
+    --tile: #22355e; --tilex: #f2c14e; --tilemu: #a9b6cf; --hitx: #f2c14e; --brand: #f2c14e;
   --ok: #4cc99a; --okb: #11302a; --wn: #f0b35c; --wnb: #342710; --bad: #ff9b94; --badb: #3d1a22; --chip: #1c2a47; --field: #62759c;
   color-scheme: dark;
 }
@@ -41,6 +42,7 @@
 @font-face { font-family: "Barlow"; font-weight: 700; font-display: swap; src: url(fonts/barlow-latin-700-normal.woff2) format("woff2"); }
 @font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap; src: url(fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
 @font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap; src: url(fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-style: italic; font-weight: 800; font-display: swap; src: url(fonts/barlow-condensed-latin-800-italic.woff2) format("woff2"); }
 
 html { -webkit-text-size-adjust: 100%; }
 body {
@@ -63,10 +65,13 @@ button { font: inherit; color: inherit; }
   max-width: 760px; margin: 0 auto;
   padding: calc(env(safe-area-inset-top, 0px) + 14px) max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
 }
-.brand {
-  font: 700 1.45rem/1 var(--display); color: var(--tx); text-decoration: none;
-  border-bottom: 3px solid var(--hi); padding-bottom: 2px;
-}
+/* The logo is the app icon's drawing (scripts/native_icons.py) with outlines, so the ice shows on a light page.
+   "Scout" stands on the same line as the bottom of the rink and "Skate" sits higher (the owner asked for this). */
+.brand { display: flex; align-items: baseline; gap: 8px; min-width: 0; color: var(--tx); text-decoration: none; }
+.brand svg { flex: none; width: 44px; height: auto; }
+.brand span { font: italic 800 1.8rem/1 var(--display); text-transform: uppercase; white-space: nowrap; margin-bottom: -.1em; }
+.brand i { position: relative; top: -.29em; }
+.brand b { font-weight: inherit; color: var(--brand); }
 .pbtn {
   margin-left: auto; width: 46px; height: 46px; flex: none; border-radius: 50%; padding: 0; overflow: hidden; cursor: pointer;
   border: 1px solid var(--ln); background: var(--card); color: var(--tx); display: grid; place-items: center;

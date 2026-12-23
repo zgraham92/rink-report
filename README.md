@@ -1,4 +1,4 @@
-# Rink Report
+# Skate Scout
 
 Every drop-in leisure skate, shinny, pick-up hockey, figure skating and ringette session at the City of Toronto's indoor and outdoor rinks, on one timeline and map. It installs to a phone's home screen and works offline with the last schedules it saw.
 

@@ -1,4 +1,4 @@
-/* Rink Report: Toronto drop-in skating schedules. Plain JavaScript, no build step. */
+/* Skate Scout: Toronto drop-in skating schedules. Plain JavaScript, no build step. */
 (function () {
   'use strict';
 
@@ -1082,7 +1082,7 @@
   // ---------- Toronto 311: email or call the City about a problem at a rink ----------
   // The City has no way for apps to file rink requests directly (its old Open311 API is gone since 311 moved to a new system in 2026),
   // so this writes the request for the person and opens their own mail app, addressed to 311, or copies it and opens the City's own
-  // online request form for that kind of rink. Nothing is sent by Rink Report.
+  // online request form for that kind of rink. Nothing is sent by Skate Scout.
   // City form ids (from toronto.ca/home/311-toronto-at-your-service/parks-and-recreation/, Dec 2026): outdoor rinks use
   // "Sports Fields, Stadiums, Outdoor Ice Rinks and Golf Courses"; indoor arenas use "Building and Facility Issues".
   var T311_FORM = 'https://www.toronto.ca/home/311-toronto-at-your-service/create-a-service-request/service-request/?request=';
@@ -1258,7 +1258,7 @@
     var on = nudgeOn(), ready = on && bgReady(), h = HUBBACK + '<h2 id="sheet-title">Report reminders</h2>' + warn(hubMsg);
     h += '<p style="margin:6px 0 0">After 5 minutes at one of your saved rinks, your phone reminds you to send a rink report.</p>' +
       // Google Play and Apple both need this said before the phone's own location question appears.
-      '<p style="margin:10px 0 0">Rink Report uses your location to do this <b>even when the app is closed or not in use</b>. The check happens on your phone, and your location is never sent to us or saved.</p>';
+      '<p style="margin:10px 0 0">Skate Scout uses your location to do this <b>even when the app is closed or not in use</b>. The check happens on your phone, and your location is never sent to us or saved.</p>';
     if (!favs.length) {
       return h + '<p class="note" style="margin-top:14px">Save a rink first, so your phone knows where to remind you.</p>' +
         '<div class="btnrow"><button type="button" class="btn pri" data-act="hub" data-v="rinks">Choose my rinks</button></div>';
@@ -1270,9 +1270,9 @@
     }
     var fix = '', loca = bg && bg.location;
     if (on && loca && loca !== 'prompt' && !bgBusy) {
-      if (loca === 'denied') fix = 'Location is off for Rink Report. In Settings, set Location to Always.';
-      else if (loca === 'approx') fix = 'Reminders need your precise location. In Settings, turn on Precise Location for Rink Report.';
-      else if (loca === 'always') fix = bg.notifications === 'denied' ? 'Notifications are off for Rink Report. Turn them on in Settings.' : '';
+      if (loca === 'denied') fix = 'Location is off for Skate Scout. In Settings, set Location to Always.';
+      else if (loca === 'approx') fix = 'Reminders need your precise location. In Settings, turn on Precise Location for Skate Scout.';
+      else if (loca === 'always') fix = bg.notifications === 'denied' ? 'Notifications are off for Skate Scout. Turn them on in Settings.' : '';
       else if (store.get('rr:bgasked', false)) fix = 'Right now reminders only work while the app is open. In Settings, set Location to Always.';
       if (window.Capacitor.getPlatform() === 'android') fix = fix.replace('to Always', 'to Allow all the time').replace('Precise Location', 'Use precise location');
     }
@@ -1297,7 +1297,7 @@
     if (!navigator.geolocation) return;
     // Turning it on is the one time it asks for location, so the browser's question comes right after the person's tap.
     navigator.geolocation.getCurrentPosition(function (p) { loc = { lat: p.coords.latitude, lng: p.coords.longitude }; startNudge(true); },
-      function () { hubMsg = 'Allow location for this site in your browser settings so Rink Report can tell when you\u2019re at a rink.'; if (hubOpen()) drawHub(); },
+      function () { hubMsg = 'Allow location for this site in your browser settings so Skate Scout can tell when you\u2019re at a rink.'; if (hubOpen()) drawHub(); },
       { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
   }
 
@@ -1368,11 +1368,11 @@
   }
   function hubAlerts() {
     var h = HUBBACK + '<h2 id="sheet-title">Closure alerts</h2>' + warn(hubMsg) +
-      '<p style="margin:6px 0 0">Get a notification when the City closes one of your saved rinks or posts a service alert for it, even when Rink Report isn\u2019t open.</p>';
+      '<p style="margin:6px 0 0">Get a notification when the City closes one of your saved rinks or posts a service alert for it, even when Skate Scout isn\u2019t open.</p>';
     if (needsHomeScreen()) {
-      return h + '<p style="margin:14px 0 0"><b>On an iPhone or iPad, add Rink Report to your Home Screen first:</b></p>' +
+      return h + '<p style="margin:14px 0 0"><b>On an iPhone or iPad, add Skate Scout to your Home Screen first:</b></p>' +
         '<ol class="steps"><li>Open this page in Safari and tap the Share button.</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>' +
-        '<li>Open Rink Report from its new icon, then come back to this page to turn alerts on.</li></ol>' +
+        '<li>Open Skate Scout from its new icon, then come back to this page to turn alerts on.</li></ol>' +
         '<p class="muted small">It starts fresh there, so you may need to save your rinks again.</p>';
     }
     if (!alertsWork()) return h + '<p class="note" style="margin-top:14px">This browser can\u2019t show notifications. Try Chrome, Edge, Firefox or Safari, outside a private window.</p>';
@@ -1381,7 +1381,7 @@
         '<div class="btnrow">' + (favs.length ? '' : '<button type="button" class="btn pri" data-act="hub" data-v="rinks">Choose my rinks</button>') +
         '<button type="button" class="btn" data-act="alertsoff">Turn off alerts</button></div>';
     } else if (Notification.permission === 'denied') {
-      h += '<p class="warn" role="status" style="margin-top:14px">Notifications are blocked for Rink Report. Allow them in your phone or browser settings, then come back here.</p>';
+      h += '<p class="warn" role="status" style="margin-top:14px">Notifications are blocked for Skate Scout. Allow them in your phone or browser settings, then come back here.</p>';
     } else if (!favs.length) {
       h += '<p class="note" style="margin-top:14px">Save a rink first, so there\u2019s something to alert you about.</p>' +
         '<div class="btnrow"><button type="button" class="btn pri" data-act="hub" data-v="rinks">Choose my rinks</button></div>';
@@ -1611,7 +1611,7 @@
   // Only the owner's Claude account can change the repository, so this is safe on a public site.
   function claudeLink(text) {
     var where = (location.hash.replace(/^#/, '') || 'mine');
-    var q = text.trim() ? 'Change to the Rink Report app (seen on the "' + where + '" screen): ' + text.trim() : '';
+    var q = text.trim() ? 'Change to the Skate Scout app (seen on the "' + where + '" screen): ' + text.trim() : '';
     return 'https://claude.ai/code/new?repo=' + REPO + (q ? '&q=' + encodeURIComponent(q) : '');
   }
   function openOwner() {
@@ -2297,7 +2297,7 @@
   function hubSupport() {
     return HUBBACK + '<h2 id="sheet-title">Support</h2>' + (hubNote ? '<p class="note" role="status">' + esc(hubNote) + '</p>' : '') +
       '<div class="menu">' +
-      mrow('shareapp', '', ICON.share, 'Share the app', 'Send Rink Report to a friend') +
+      mrow('shareapp', '', ICON.share, 'Share the app', 'Send Skate Scout to a friend') +
       mrow('hub', 'idea', ICON.chat, 'Send feedback', 'Ideas, likes and wishes') +
       mrow('hub', 'problem', ICON.warn, 'Report a problem', 'Something wrong or not working') + '</div>';
   }
@@ -2315,7 +2315,7 @@
       row('licences.html', ICON.code, 'Open-source licences', 'Software and fonts the app uses') + '</div>' +
       '<div class="legal"><h3>City of Toronto data</h3>' +
       '<p>Schedules, closures and City events come from the City of Toronto. Contains information licensed under the ' + link(LICENCE_URL, 'Open Government Licence \u2013 Toronto') + '.</p>' +
-      '<p>Rink Report is not affiliated with or endorsed by the City of Toronto. Times can change at short notice, so check the City\u2019s page for a rink before you go.' +
+      '<p>Skate Scout is not affiliated with or endorsed by the City of Toronto. Times can change at short notice, so check the City\u2019s page for a rink before you go.' +
       (when ? ' Schedules last updated ' + when.replace(/\.$/, '') + '.' : '') + '</p>' +
       '<h3>Maps</h3><p>\u00a9 ' + link('https://www.openstreetmap.org/copyright', 'OpenStreetMap') + ' contributors, under the Open Database Licence. Satellite and Simple maps are powered by ' +
       link('https://www.esri.com', 'Esri') + ', with data from Esri, Maxar, Earthstar Geographics, HERE, Garmin and OpenStreetMap contributors.</p>' +
@@ -2324,11 +2324,11 @@
   function hubFeedback(kind) {
     var idea = kind === 'idea', back = HUBBACK.replace('"main"', '"support"').replace('Profile', 'Support');
     if (fbSent === kind) {
-      return back + '<h2 id="sheet-title">Thanks!</h2><p>Your ' + (idea ? 'feedback was' : 'problem report was') + ' sent to the person who runs Rink Report.</p>' +
+      return back + '<h2 id="sheet-title">Thanks!</h2><p>Your ' + (idea ? 'feedback was' : 'problem report was') + ' sent to the person who runs Skate Scout.</p>' +
         '<div class="btnrow"><button type="button" class="btn pri" data-act="hub" data-v="support">Done</button></div>';
     }
     return back + '<h2 id="sheet-title">' + (idea ? 'Send feedback' : 'Report a problem') + '</h2>' +
-      '<p class="muted small" style="margin:2px 0 12px">' + (idea ? 'Ideas, things you like, things you wish it did. It goes straight to the person who runs Rink Report.' :
+      '<p class="muted small" style="margin:2px 0 12px">' + (idea ? 'Ideas, things you like, things you wish it did. It goes straight to the person who runs Skate Scout.' :
         'What went wrong, and what were you doing? We also send which screen you were on and your type of phone, to help fix it.') + '</p>' + warn(hubMsg) +
       '<label class="flabel" for="fbtext">' + (idea ? 'Your feedback' : 'What happened?') + '</label>' +
       '<textarea id="fbtext" maxlength="1000" placeholder="' + (idea ? 'For example: I wish I could see\u2026' : 'For example: the map stays blank when I\u2026') + '">' + esc(fbDraft) + '</textarea>' +
@@ -2393,10 +2393,10 @@
     });
   }
   function shareApp() {
-    var data = { title: 'Rink Report', text: 'Toronto drop-in skating and shinny times, all in one place.', url: home() };
+    var data = { title: 'Skate Scout', text: 'Toronto drop-in skating and shinny times, all in one place.', url: home() };
     if (navigator.share) { navigator.share(data).catch(function () {}); return; }
     var done = function (msg) { hubNote = msg; drawHub(); };
-    if (navigator.clipboard) navigator.clipboard.writeText(data.url).then(function () { done('Link copied. Paste it in a message to share Rink Report.'); }, function () { done(data.url); });
+    if (navigator.clipboard) navigator.clipboard.writeText(data.url).then(function () { done('Link copied. Paste it in a message to share Skate Scout.'); }, function () { done(data.url); });
     else done(data.url);
   }
 

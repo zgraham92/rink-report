@@ -1,4 +1,4 @@
-# Putting Rink Report online
+# Putting Skate Scout online
 
 This gets the app live at a free address like `https://yourname.github.io/rink-report/`. You need a free GitHub account and about 15 minutes. No coding.
 

@@ -1,4 +1,4 @@
--- Rink Report: the demo account for App Store and Google Play reviewers.
+-- Skate Scout: the demo account for App Store and Google Play reviewers.
 -- Run in the Supabase SQL Editor after 02, 04 and 08. It is safe to run again.
 -- If you ever rerun 08_delete_account.sql, run this file again after it (both define delete_my_account).
 --
