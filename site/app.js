@@ -19,6 +19,7 @@
     block: icon('<circle cx="12" cy="12" r="8"/><path d="M6.4 6.4l11.2 11.2"/>'),
     doc: icon('<path d="M6 3.8h8l4 4v12.4H6z"/><path d="M14 3.8v4h4M9 12h6M9 15.5h6"/>'),
     lock: icon('<rect x="5.5" y="10.5" width="13" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>'),
+    bell: icon('<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 21h4"/>'),
     code: icon('<path d="M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5"/>')
   };
   var REPO = 'zgraham92/rink-report';
@@ -144,7 +145,7 @@
   }
   function saveProfiles() {
     store.set('rr:profiles', profiles); store.set('rr:profile', curId); store.set('rr:pmod', Date.now());
-    push(); syncReminders();
+    push(); syncReminders(); syncAlerts();
   }
   useProfile(curId);
   var loc = null, locMsg = '';
@@ -240,7 +241,7 @@
       else if (remote && linked !== user.id) profiles = mergeProfiles(remote, profiles);
       linked = user.id; store.set('rr:linked', linked);
       store.set('rr:profiles', profiles);
-      useProfile(curId); store.set('rr:profile', curId); syncReminders();
+      useProfile(curId); store.set('rr:profile', curId); syncReminders(); syncAlerts();
       acctMsg = '';
       if (upload) { store.set('rr:pmod', Date.now()); push(true); }
       rerender(); refreshAcct();
@@ -442,6 +443,7 @@
       if (res.error) throw res.error;
       linked = null; store.set('rr:linked', null);
       acctView = 'main'; me = null; profMsg = '';
+      stopAlerts(); // not part of the account, but it should leave nothing behind
       return sb.auth.signOut({ scope: 'local' });
     }).then(function () { acctMsg = 'Your account was deleted.'; acctSent = ''; renderAcct(); },
       function (err) { profMsg = 'Couldn\u2019t delete your account: ' + errText(err); renderAcct(); });
@@ -1298,6 +1300,100 @@
       { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
   }
 
+  // ---------- Closure alerts: a notification when a saved rink closes or gets a City notice ----------
+  // Off until the person turns them on, and no sign-in needed. The phone's browser gives an address for notifications, which is
+  // stored with the saved rinks (supabase/11_closure_alerts.sql); supabase/functions/closure-alerts sends the alerts and sw.js
+  // shows them. Website only for now: the phone apps need Apple's and Google's own notification services instead.
+  var alertBusy = false, alertTimer = 0;
+  function alertsWork() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+  function alertsOn() { return !NATIVE && alertsWork() && store.get('rr:alerts', false) && Notification.permission === 'granted'; }
+  // iPhones and iPads only allow notifications from a site that was added to the Home Screen and opened from there.
+  function needsHomeScreen() {
+    return !alertsWork() && !navigator.standalone && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+  }
+  function alertCall(name, args) {
+    return fetch(SB_URL + '/rest/v1/rpc/' + name, { method: 'POST', body: JSON.stringify(args),
+      headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' } })
+      .then(function (r) { if (!r.ok) throw new Error(name + ' ' + r.status); });
+  }
+  function pushManager() {
+    return Promise.race([navigator.serviceWorker.ready, new Promise(function (_, no) { setTimeout(function () { no(new Error('not ready')); }, 10000); })])
+      .then(function (reg) { return reg.pushManager; });
+  }
+  // Makes sure this phone has a notification address and that it is stored with the current saved rinks.
+  function sendAlerts() {
+    return pushManager().then(function (pm) {
+      return pm.getSubscription().then(function (sub) {
+        return sub || fetch(SB_URL + '/functions/v1/closure-alerts').then(function (r) { if (!r.ok) throw new Error('key ' + r.status); return r.json(); })
+          .then(function (j) {
+            var raw = atob(j.key.replace(/-/g, '+').replace(/_/g, '/'));
+            return pm.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, function (c) { return c.charCodeAt(0); }) });
+          });
+      });
+    }).then(function (sub) {
+      var s = sub.toJSON(), list = favs.map(String).sort(), key = s.endpoint + list.join(), was = store.get('rr:alertsent', {});
+      // Once a week even if nothing changed, because phones not heard from in a year are dropped.
+      if (was.key === key && Date.now() - was.at < 7 * 86400000) return;
+      return alertCall('set_closure_alerts', { p_endpoint: s.endpoint, p_p256dh: s.keys.p256dh, p_auth: s.keys.auth, p_rinks: list })
+        .then(function () { store.set('rr:alertsent', { key: key, at: Date.now() }); });
+    });
+  }
+  // After a rink is saved or removed, and each time the app opens. If it fails, the next one tries again.
+  function syncAlerts() {
+    if (!rinkList.length || !alertsOn()) return;
+    clearTimeout(alertTimer);
+    alertTimer = setTimeout(function () { if (alertsOn()) sendAlerts().catch(function () {}); }, 1000);
+  }
+  function startAlerts() {
+    if (alertBusy) return;
+    alertBusy = true; hubMsg = '';
+    // The browser's question has to come straight from the tap, so ask before anything else.
+    var asked = Notification.requestPermission();
+    drawHub();
+    asked.then(function (answer) {
+      if (answer !== 'granted') return;
+      return sendAlerts().then(function () { store.set('rr:alerts', true); });
+    }).catch(function () { hubMsg = 'Alerts couldn\u2019t be turned on. Check your connection and try again.'; })
+      .then(function () { alertBusy = false; if (hubOpen()) drawHub(); });
+  }
+  function stopAlerts() {
+    clearTimeout(alertTimer);
+    if (!store.get('rr:alerts', false)) return;
+    store.set('rr:alerts', false); store.set('rr:alertsent', {});
+    pushManager().then(function (pm) { return pm.getSubscription(); }).then(function (sub) {
+      // If the first call fails, the address stops working anyway and is removed the next time an alert is tried.
+      return sub && alertCall('stop_closure_alerts', { p_endpoint: sub.endpoint }).catch(function () {}).then(function () { return sub.unsubscribe(); });
+    }).catch(function () {});
+  }
+  function hubAlerts() {
+    var h = HUBBACK + '<h2 id="sheet-title">Closure alerts</h2>' + warn(hubMsg) +
+      '<p style="margin:6px 0 0">Get a notification when the City closes one of your saved rinks or posts a service alert for it, even when Rink Report isn\u2019t open.</p>';
+    if (needsHomeScreen()) {
+      return h + '<p style="margin:14px 0 0"><b>On an iPhone or iPad, add Rink Report to your Home Screen first:</b></p>' +
+        '<ol class="steps"><li>Open this page in Safari and tap the Share button.</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>' +
+        '<li>Open Rink Report from its new icon, then come back to this page to turn alerts on.</li></ol>' +
+        '<p class="muted small">It starts fresh there, so you may need to save your rinks again.</p>';
+    }
+    if (!alertsWork()) return h + '<p class="note" style="margin-top:14px">This browser can\u2019t show notifications. Try Chrome, Edge, Firefox or Safari, outside a private window.</p>';
+    if (alertsOn()) {
+      h += '<p class="note" role="status" style="margin-top:14px">' + (favs.length ? 'Alerts are on for ' + (favs.length === 1 ? 'your saved rink' : 'your ' + favs.length + ' saved rinks') + '.' : 'Alerts are on, but you have no saved rinks yet.') + '</p>' +
+        '<div class="btnrow">' + (favs.length ? '' : '<button type="button" class="btn pri" data-act="hub" data-v="rinks">Choose my rinks</button>') +
+        '<button type="button" class="btn" data-act="alertsoff">Turn off alerts</button></div>';
+    } else if (Notification.permission === 'denied') {
+      h += '<p class="warn" role="status" style="margin-top:14px">Notifications are blocked for Rink Report. Allow them in your phone or browser settings, then come back here.</p>';
+    } else if (!favs.length) {
+      h += '<p class="note" style="margin-top:14px">Save a rink first, so there\u2019s something to alert you about.</p>' +
+        '<div class="btnrow"><button type="button" class="btn pri" data-act="hub" data-v="rinks">Choose my rinks</button></div>';
+    } else {
+      h += '<div class="btnrow"><button type="button" class="btn pri" data-act="alertson"' + (alertBusy ? ' disabled' : '') + '>' + (alertBusy ? 'Turning on\u2026' : 'Turn on alerts') + '</button></div>';
+    }
+    return h + '<p class="muted small" style="margin:14px 0 0">We check the City\u2019s list about every half hour and send alerts between 7 a.m. and 10 p.m. To do this we store your saved rinks and an address for this phone\u2019s notifications, without your name or account. Turning alerts off deletes both.</p>';
+  }
+  function alertRow() {
+    if (NATIVE || !SB_URL) return '';
+    return mrow('hub', 'alerts', ICON.bell, 'Closure alerts: ' + (alertsOn() ? 'On' : 'Off'), alertsOn() ? 'When a saved rink closes or has a service alert' : 'Get told when a saved rink closes or has a service alert');
+  }
+
   // ---------- Rink reviews: stars, highlights and a few words, one per person per rink ----------
   // The highlight keys must match review_highlight_keys() in supabase/04_reviews.sql.
   var HL = { smooth: 'Smooth ice', kids: 'Good for kids', shinny: 'Great for shinny', staff: 'Friendly staff', rooms: 'Warm change rooms',
@@ -2082,7 +2178,7 @@
     var v = hubView;
     if (v === 'main') hubEntry = 'main';
     el.innerHTML = v === 'rinks' ? hubRinks() : (v === 'prefs' || v === 'new') ? hubPrefs(v === 'new') :
-      (v === 'idea' || v === 'problem') ? hubFeedback(v) : v === 'support' ? hubSupport() : v === 'legal' ? hubLegal() : v === 'blocks' ? hubBlocks() : v === 'inbox' ? hubInbox() : v === 'remind' && NATIVE ? hubRemind() : hubMain();
+      (v === 'idea' || v === 'problem') ? hubFeedback(v) : v === 'support' ? hubSupport() : v === 'legal' ? hubLegal() : v === 'blocks' ? hubBlocks() : v === 'inbox' ? hubInbox() : v === 'remind' && NATIVE ? hubRemind() : v === 'alerts' ? hubAlerts() : hubMain();
   }
   var HUBBACK = '<button type="button" class="hback" data-act="hub" data-v="main">\u2039 Profile</button>';
   // Someone who came straight to a page from Home ("Change", "Choose my rinks") goes back to Home from it, not to the profile.
@@ -2106,6 +2202,7 @@
     var kinds = F.kinds.map(function (k) { return KSHORT[k]; });
     h += '<div class="menu">' +
       mrow('hub', 'rinks', HEART, 'My rinks', favs.length ? favs.length + ' saved' : 'None saved yet') +
+      alertRow() +
       mrow('hub', 'prefs', ICON.person, 'My skater', (signed ? 'Your look \u00b7 ' : '') + (kinds.length ? kinds.join(', ') : 'All activities') + ' \u00b7 ' + (F.ages.length ? F.ages.map(function (g) { return AGES[g].short; }).join(', ') : 'All ages')) +
       (signinOn && SB_URL ? remindRow() : '') +
       (signinOn && !user ? mrow('account', '', ICON.person, 'Sign in', 'Earn icebucks, build an avatar and send rink reports, or continue as a guest') : '') +
@@ -2847,6 +2944,8 @@
       case 'nudgeoff': hideNudge(); setNudge(false); return;
       case 'nudgeset': setNudge(!nudgeOn()); drawHub(); return;
       case 'bgon': askReminders(); return;
+      case 'alertson': startAlerts(); return;
+      case 'alertsoff': stopAlerts(); drawHub(); return;
       case 'bgoff': setNudge(false); drawHub(); return;
       case 'bgsettings': phone('openSettings').catch(function () {}); return;
       case 'reptag': repDraft[b.dataset.k] = repDraft[b.dataset.k] === b.dataset.v ? null : b.dataset.v; repDraft.err = ''; drawReportForm(); return;
@@ -2941,6 +3040,7 @@
       loadAmenFix();
       startNudge();
       startReminders();
+      syncAlerts();
       if (navigator.permissions && navigator.permissions.query) {
         navigator.permissions.query({ name: 'geolocation' }).then(function (p) { if (p.state === 'granted') locate(rerender); }, function () {});
       }
