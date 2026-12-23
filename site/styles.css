@@ -474,6 +474,8 @@ dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2
 .hubsearch { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .hubsearch input { flex: 1; min-width: 0; }
 .hubsearch .btn { white-space: nowrap; flex: none; }
+.steps { margin: 8px 0 0; padding-left: 22px; }
+.steps li { margin: 6px 0; }
 .note { background: var(--okb); color: var(--tx); border-radius: 8px; padding: 10px 12px; font-size: .9rem; margin: 10px 0; }
 .fbdev { overflow-wrap: anywhere; }
 
