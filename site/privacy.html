@@ -18,7 +18,7 @@
 
 <h2>The short version</h2>
 <ul>
-  <li>You can use the schedules, map and rink pages without an account. Then everything stays on your phone.</li>
+  <li>You can use the schedules, map and rink pages without an account. Then everything stays on your phone, unless you turn on closure alerts.</li>
   <li>Your location is used on your phone only. It is never sent to us or saved by us.</li>
   <li>There are no ads, no ad tracking and no analytics, and we never sell or share your information for marketing.</li>
   <li>You can delete your account, and everything you posted, from inside the app at any time.</li>
@@ -31,6 +31,10 @@
 <p>If you allow it, the app uses your location to sort rinks by distance, to check you are within 1 km of a rink before you send a report, and to remind you to send a report after you have stayed at a rink for a few minutes.</p>
 <p>In the iPhone and Android apps, you can turn on report reminders that work <b>even when the app is closed or not in use</b>. For that, Rink Report collects location data on your phone: the phone watches a small area around each rink you saved, and shows a notification once you have been there for 5 minutes. It is off until you allow it, and you can turn it off in the app (profile button, then Report reminders) or in your phone's settings.</p>
 <p>All of these checks happen on your phone. Your location is never sent to our servers or stored by us. You can turn location off at any time in your phone's settings; the schedules still work without it.</p>
+
+<h2>Closure alerts</h2>
+<p>On the website, you can turn on notifications for when one of your saved rinks closes or gets a City service alert. They are off until you turn them on, and you don't need an account. If you do, we store the address your browser gives us for sending notifications to that device, the keys that go with it, and your list of saved rinks. We don't store your name, account or location with them. We use them only to send these alerts.</p>
+<p>Turn alerts off in the app (profile button, then Closure alerts) and we delete them. We also delete them if you delete your account on that device, if notifications to the device stop working, or if you don't open the app for a year.</p>
 
 <h2>If you sign in or continue as a guest</h2>
 <p>Signing in is optional. If you do, we store:</p>
@@ -50,7 +54,8 @@
 
 <h2>Services the app uses</h2>
 <ul>
-  <li><b>Supabase</b> stores accounts, reports, reviews, photos and feedback.</li>
+  <li><b>Supabase</b> stores accounts, reports, reviews, photos, feedback and closure alert settings.</li>
+  <li><b>Your browser's notification service</b> (run by Apple, Google, Mozilla or Microsoft) delivers closure alerts, if you turn them on. The alerts are encrypted, so it can't read them.</li>
   <li><b>Brevo</b> delivers sign-in emails, so it sees the email address you sign in with.</li>
   <li><b>GitHub Pages</b> hosts the website and the schedule files.</li>
   <li><b>OpenStreetMap</b> and <b>Esri</b> provide map tiles, <b>Open-Meteo</b> the weather, and <b>jsDelivr</b> and <b>unpkg</b> the code for sign-in and the map. Like any website, these see your device's IP address when they send you their files; they do not get your account details.</li>

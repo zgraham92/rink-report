@@ -63,3 +63,18 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # Tells people who turned on closure alerts about anything new in the closures just published. Calling it twice
+  # is safe (nothing is sent twice); the second call is for when the new list takes a moment to show up online.
+  alerts:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - run: |
+          for wait in 15 60; do
+            sleep $wait
+            curl -sS --fail-with-body --max-time 100 -X POST https://heisohguzzrvsyzlciix.supabase.co/functions/v1/closure-alerts
+            echo
+          done
