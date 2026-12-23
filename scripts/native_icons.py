@@ -13,8 +13,9 @@ from PIL import Image
 
 NAVY, ICE, BLUE, GOLD, RED = '#14213d', '#f6f3ec', '#2a5294', '#e3ab2f', '#c8332e'
 
-# "Spot on the ice", on a 512 square: a rink seen at an angle, with a map pin dropped on centre ice.
-MARK = f'''<g transform="translate(256 350) scale(1 .5) rotate(-24)">
+# "Spot on the ice", on a 512 square: a level rink seen from the side, with a map pin dropped on centre ice.
+# The owner asked for the rink to be perfectly horizontal.
+MARK = f'''<g transform="translate(256 350) scale(1 .56)">
 <rect x="-206" y="-112" width="412" height="244" rx="104" fill="{NAVY}"/>
 <rect x="-206" y="-132" width="412" height="244" rx="104" fill="{ICE}"/>
 <path d="M-86 -132V112M86 -132V112" stroke="{BLUE}" stroke-width="22"/>
@@ -25,8 +26,8 @@ MARK = f'''<g transform="translate(256 350) scale(1 .5) rotate(-24)">
 
 
 def draw(size, scale=1.0, bg=BLUE, radius=0):
-    # The mark is a little high in its square, so when it is made smaller it is centred on its own middle (256, 240).
-    place = MARK if scale == 1 else f'<g transform="translate(256 256) scale({scale}) translate(-256 -240)">{MARK}</g>'
+    # The mark is a little high in its square, so it is centred on its own middle (256, 238).
+    place = f'<g transform="translate(256 256) scale({scale}) translate(-256 -238)">{MARK}</g>'
     back = f'<rect width="512" height="512" rx="{radius}" fill="{bg}"/>' if bg else ''
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">{back}{place}</svg>'
     return Image.open(io.BytesIO(bytes(resvg_py.svg_to_bytes(svg_string=svg, width=size, height=size))))
