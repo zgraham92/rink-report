@@ -738,7 +738,8 @@
     if (s.d !== t.date) return null;
     var st = state(s, t);
     if (st === 'on') return Math.max(Date.now() - (t.min - s.sm + 60) * 60000, Date.now() - 3 * 3600000);
-    if (st === 'later') return Date.now() - 2 * 3600000;
+    // Reviewers may be working when Toronto's rinks are done for the day, so they can report on a finished session too.
+    if (st === 'later' || isDemo()) return Date.now() - 2 * 3600000;
     return null;
   }
   function since(list, from) { return (list || []).filter(function (x) { return new Date(x.created_at).getTime() >= from; }); }
