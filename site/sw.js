@@ -1,5 +1,5 @@
 // Network first, so schedules are always fresh online; the last copy is used offline.
-const CACHE = 'rink-report-v42';
+const CACHE = 'rink-report-v43';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'sheet.js', 'avatar.js', 'manifest.webmanifest',
   'data/rinks.json', 'data/sessions.json', 'data/closures.json', 'data/city_events.json', 'icons/icon-192.png',
   'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-500-normal.woff2', 'fonts/barlow-latin-600-normal.woff2',
@@ -39,7 +39,7 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('push', (event) => {
   let m = {};
   try { m = event.data.json(); } catch (e) { /* shown as a plain notice below */ }
-  event.waitUntil(self.registration.showNotification(m.title || 'Rink Report', {
+  event.waitUntil(self.registration.showNotification(m.title || 'Skate Scout', {
     body: m.body || 'There is news about one of your saved rinks.',
     icon: 'icons/icon-192.png',
     data: { url: m.url || '#home' }

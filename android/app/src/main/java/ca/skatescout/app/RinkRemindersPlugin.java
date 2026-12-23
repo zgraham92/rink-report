@@ -1,4 +1,4 @@
-package ca.rinkreport.app;
+package ca.skatescout.app;
 
 import android.Manifest;
 import android.content.Intent;

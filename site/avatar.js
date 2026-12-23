@@ -1,4 +1,4 @@
-/* Rink Report avatars: soft 3D "clay" portraits drawn as SVG from a small settings object. Plain JavaScript, no build step.
+/* Skate Scout avatars: soft 3D "clay" portraits drawn as SVG from a small settings object. Plain JavaScript, no build step.
    The shop list (ITEMS) is also copied into the database by scripts/shop_sql.js, which sets the prices people pay. */
 (function () {
   'use strict';

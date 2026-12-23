@@ -1,7 +1,7 @@
 {
   "name": "rink-report",
   "private": true,
-  "description": "Native iPhone and Android shells for Rink Report. The app itself is site/ (plain HTML, CSS and JavaScript, no build step).",
+  "description": "Native iPhone and Android shells for Skate Scout. The app itself is site/ (plain HTML, CSS and JavaScript, no build step).",
   "scripts": {
     "sync": "cap sync",
     "android": "cap open android",

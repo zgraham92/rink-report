@@ -1,6 +1,6 @@
 {
-  "appId": "ca.rinkreport.app",
-  "appName": "Rink Report",
+  "appId": "ca.skatescout.app",
+  "appName": "Skate Scout",
   "webDir": "site",
   "plugins": {
     "SystemBars": {

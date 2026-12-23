@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build site/data/rinks.json and site/data/sessions.json for Rink Report.
+"""Build site/data/rinks.json and site/data/sessions.json for Skate Scout.
 
 Source: City of Toronto Open Data, "Registered Programs and Drop In Courses
 Offering" (Drop-in.csv, Locations.csv, Facilities.csv) plus "Parks and

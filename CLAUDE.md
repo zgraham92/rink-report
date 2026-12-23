@@ -1,8 +1,10 @@
-# Rink Report
+# Skate Scout
 
 Toronto drop-in skating schedules (City rinks, indoor and outdoor): saved rinks, search and filters, map, rink pages. Live at https://zgraham92.github.io/rink-report/.
 
-The owner, Zack, is not a developer and sends change requests from Claude (including comments on the pinned Rink Report artifact). The owner removed the in-app "Change app" button; the `#owner` code behind it is still there but nothing shows it. Explain results in plain language, not code.
+The app was called Rink Report until December 2026, when the owner renamed it because another app already had that name. The old name stays on purpose in the web address, the repository name, the `rr:` keys that hold people's saved data on their phones, the offline cache name and the comments in `supabase/`: changing the address or the `rr:` keys would lose people's saved rinks and sign-ins. "Rink report" in lower case is the thing people send about the ice, not the app's name, so it stays too.
+
+The owner, Zack, is not a developer and sends change requests from Claude (including comments on the pinned Skate Scout artifact). The owner removed the in-app "Change app" button; the `#owner` code behind it is still there but nothing shows it. Explain results in plain language, not code.
 
 ## How it's built
 
@@ -33,7 +35,7 @@ The owner, Zack, is not a developer and sends change requests from Claude (inclu
 
 ## iPhone and Android apps
 
-- The owner wants Rink Report in the App Store and Google Play. The apps are Capacitor 8 shells (`capacitor.config.json`, `android/`, `ios/`, app id `ca.rinkreport.app`) around the same `site/` code: `npx cap sync` copies `site/` into them. `package.json` is only for these tools; the website still has no build step.
+- The owner wants Skate Scout in the App Store and Google Play. The apps are Capacitor 8 shells (`capacitor.config.json`, `android/`, `ios/`, app id `ca.skatescout.app`) around the same `site/` code: `npx cap sync` copies `site/` into them. `package.json` is only for these tools; the website still has no build step.
 - In the apps (`NATIVE` in `app.js`), schedules, closures and City events are fetched from the live site (`LIVE`), falling back to the copy inside the app when offline; there is no service worker; sign-in is always shown; Google sign-in is hidden (Google blocks it inside apps, and offering it on iPhone would also require Sign in with Apple); email sign-in uses a 6-digit code typed into the app (`verifyOtp`), so the Supabase email templates must include `{{ .Token }}`. Share links and sign-in links point at the live site (`home()`).
 - Both stores need in-app account deletion: "Delete my account" at the bottom of the profile panel (guests too) opens a page where "Hold to delete" must be held for 2 seconds (a keyboard, or the "Can't hold?" link, asks for confirmation instead). It removes the person's photos through Storage, then calls `delete_my_account()` (`supabase/08_delete_account.sql`), which deletes the `auth.users` row; everything else cascades. The privacy policy is `site/privacy.html` (linked from the profile panel's Legal page; `#delete` is the deletion web link Google Play asks for). Keep it in step when what the app stores changes.
 - Report reminders with the app closed (the owner asked for this; apps only): the phone watches a 100 m circle around each saved rink and shows a notification after 5 minutes there, at most once per rink a day; tapping it opens the report form. The location check happens on the phone and is never sent. It is our own small plugin, `RinkReminders`, with the same methods on both sides: `ios/App/App/RinkReminders.swift` (region monitoring, at most 20 rinks; started from `AppDelegate` so it runs when iOS wakes the app) and `RinkReminders.java`, `RinkRemindersPlugin.java` and two receivers (geofences, set again after a restart). `app.js` calls it with `Capacitor.nativePromise` (`phone()`), hands it the saved rinks in `syncReminders()`, and explains it on the "Report reminders" screen (`hubRemind()`) before the phone's own questions; keep the "even when the app is closed or not in use" wording there, because Google requires it. Google Play also needs a background location declaration and a short video, and may refuse; if so, remove `ACCESS_BACKGROUND_LOCATION` from the Android manifest for that build.
