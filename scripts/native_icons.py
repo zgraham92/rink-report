@@ -13,21 +13,21 @@ from PIL import Image
 
 NAVY, ICE, BLUE, GOLD, RED = '#14213d', '#f6f3ec', '#2a5294', '#e3ab2f', '#c8332e'
 
-# "Spot on the ice", on a 512 square: a level rink seen from the side, with a map pin dropped on centre ice.
+# "Spot on the ice", on a 512 square: a level rink seen from above and in front, with a map pin dropped on centre ice.
 # The owner asked for the rink to be perfectly horizontal.
-MARK = f'''<g transform="translate(256 350) scale(1 .56)">
-<rect x="-206" y="-112" width="412" height="244" rx="104" fill="{NAVY}"/>
-<rect x="-206" y="-132" width="412" height="244" rx="104" fill="{ICE}"/>
-<path d="M-86 -132V112M86 -132V112" stroke="{BLUE}" stroke-width="22"/>
-<path d="M0 -132V112" stroke="{RED}" stroke-width="22"/>
-<circle cy="-10" r="60" fill="{ICE}" stroke="{BLUE}" stroke-width="18"/></g>
-<path fill="{GOLD}" d="M256 44C188 44 138 94 138 158C138 236 220 284 256 346C292 284 374 236 374 158C374 94 324 44 256 44Z"/>
-<circle cx="256" cy="160" r="52" fill="{NAVY}"/>'''
+MARK = f'''<g transform="translate(256 315) scale(1 .8)">
+<rect x="-206" y="-108" width="412" height="244" rx="104" fill="{NAVY}"/>
+<rect x="-206" y="-122" width="412" height="244" rx="104" fill="{ICE}"/>
+<path d="M-86 -122V122M86 -122V122" stroke="{BLUE}" stroke-width="22"/>
+<path d="M0 -122V122" stroke="{RED}" stroke-width="22"/>
+<circle r="60" fill="{ICE}" stroke="{BLUE}" stroke-width="18"/></g>
+<g transform="translate(256 315) scale(.9) translate(-256 -346)"><path fill="{GOLD}" d="M256 44C188 44 138 94 138 158C138 236 220 284 256 346C292 284 374 236 374 158C374 94 324 44 256 44Z"/>
+<circle cx="256" cy="160" r="52" fill="{NAVY}"/></g>'''
 
 
 def draw(size, scale=1.0, bg=BLUE, radius=0):
-    # The mark is a little high in its square, so it is centred on its own middle (256, 238).
-    place = f'<g transform="translate(256 256) scale({scale}) translate(-256 -238)">{MARK}</g>'
+    # The mark is a little high in its square, so it is centred on its own middle (256, 234).
+    place = f'<g transform="translate(256 256) scale({scale}) translate(-256 -234)">{MARK}</g>'
     back = f'<rect width="512" height="512" rx="{radius}" fill="{bg}"/>' if bg else ''
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">{back}{place}</svg>'
     return Image.open(io.BytesIO(bytes(resvg_py.svg_to_bytes(svg_string=svg, width=size, height=size))))
