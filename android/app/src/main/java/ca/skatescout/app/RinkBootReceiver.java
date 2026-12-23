@@ -1,4 +1,4 @@
-package ca.rinkreport.app;
+package ca.skatescout.app;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;

@@ -248,7 +248,7 @@ public class RinkRemindersPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
-/// The app's web view, with Rink Report's own native code added to it.
+/// The app's web view, with Skate Scout's own native code added to it.
 class RinkBridgeViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(RinkRemindersPlugin())

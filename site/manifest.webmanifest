@@ -1,6 +1,6 @@
 {
-  "name": "Rink Report",
-  "short_name": "Rink Report",
+  "name": "Skate Scout",
+  "short_name": "Skate Scout",
   "description": "Drop-in skating, shinny and pick-up hockey at Toronto's City rinks.",
   "start_url": "./#home",
   "scope": "./",

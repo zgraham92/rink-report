@@ -1,35 +1,46 @@
-"""Draws the large app-store icon and splash images in assets/, matching site/icons.
+"""Draws every copy of the app icon from one drawing: site/icons, plus the large icon and splash images in assets/.
 
-Run: python3 scripts/native_icons.py, then: npx @capacitor/assets generate
-(that copies them into the Android and iPhone projects in every size they need).
+Run: pip install resvg-py pillow, then python3 scripts/native_icons.py, then
+npx @capacitor/assets generate --android --ios --iconBackgroundColor '#2a5294' --iconBackgroundColorDark '#2a5294' \
+  --splashBackgroundColor '#14213d' --splashBackgroundColorDark '#14213d'
+(that copies assets/ into the Android and iPhone projects in every size they need).
+The logo in the header is the same drawing, with outlines, in site/index.html: change both together.
 """
-from PIL import Image, ImageDraw
+import io
 
-NAVY, ICE, BLUE, GOLD = '#14213d', '#f6f3ec', '#28508f', '#e3ab2f'
+import resvg_py
+from PIL import Image
+
+NAVY, ICE, BLUE, GOLD, RED = '#14213d', '#f6f3ec', '#2a5294', '#e3ab2f', '#c8332e'
+
+# "Spot on the ice", on a 512 square: a level rink seen from above and in front, with a map pin dropped on centre ice.
+# The owner asked for the rink to be perfectly horizontal.
+MARK = f'''<g transform="translate(256 315) scale(1 .8)">
+<rect x="-206" y="-108" width="412" height="244" rx="104" fill="{NAVY}"/>
+<rect x="-206" y="-122" width="412" height="244" rx="104" fill="{ICE}"/>
+<path d="M-86 -122V122M86 -122V122" stroke="{BLUE}" stroke-width="22"/>
+<path d="M0 -122V122" stroke="{RED}" stroke-width="22"/>
+<circle r="60" fill="{ICE}" stroke="{BLUE}" stroke-width="18"/></g>
+<g transform="translate(256 315) scale(.9) translate(-256 -346)"><path fill="{GOLD}" d="M256 44C188 44 138 94 138 158C138 236 220 284 256 346C292 284 374 236 374 158C374 94 324 44 256 44Z"/>
+<circle cx="256" cy="160" r="52" fill="{NAVY}"/></g>'''
 
 
-def rink(d, cx, cy, s):
-    # s = 1 draws the rink at the size it has in the 512px maskable icon.
-    def b(x0, y0, x1, y1):
-        return [cx + x0 * s, cy + y0 * s, cx + x1 * s, cy + y1 * s]
-    d.rounded_rectangle(b(-154, -128, 154, 128), radius=104 * s, fill=ICE)
-    for x in (-69, 52):
-        d.rectangle(b(x, -128, x + 18, 128), fill=BLUE)
-    d.rectangle(b(-9, -128, 9, 128), fill=GOLD)
-    d.ellipse(b(-51, -51, 51, 51), outline=BLUE, width=round(12 * s))
-    d.ellipse(b(-14, -14, 14, 14), fill=NAVY)
-
-
-def draw(size, rink_scale, bg=NAVY, transparent=False):
-    k = 4  # draw big, then shrink, for smooth edges
-    im = Image.new('RGBA', (size * k, size * k), (0, 0, 0, 0) if transparent else bg)
-    rink(ImageDraw.Draw(im), size * k / 2, size * k / 2, rink_scale * k)
-    return im.resize((size, size), Image.LANCZOS)
+def draw(size, scale=1.0, bg=BLUE, radius=0):
+    # The mark is a little high in its square, so it is centred on its own middle (256, 234).
+    place = f'<g transform="translate(256 256) scale({scale}) translate(-256 -234)">{MARK}</g>'
+    back = f'<rect width="512" height="512" rx="{radius}" fill="{bg}"/>' if bg else ''
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">{back}{place}</svg>'
+    return Image.open(io.BytesIO(bytes(resvg_py.svg_to_bytes(svg_string=svg, width=size, height=size))))
 
 
 if __name__ == '__main__':
-    draw(1024, 2.0).convert('RGB').save('assets/icon-only.png')
-    draw(1024, 2.0, transparent=True).save('assets/icon-foreground.png')
-    Image.new('RGB', (1024, 1024), NAVY).save('assets/icon-background.png')
-    draw(2732, 2.2).convert('RGB').save('assets/splash.png')
-    draw(2732, 2.2).convert('RGB').save('assets/splash-dark.png')
+    draw(192, radius=104).save('site/icons/icon-192.png')
+    draw(512, radius=104).save('site/icons/icon-512.png')
+    # Phones cut these two to their own shape. Android may cut to a circle, so the rink is smaller there.
+    draw(180).convert('RGB').save('site/icons/apple-touch-icon.png')
+    draw(512, 0.74).convert('RGB').save('site/icons/icon-maskable-512.png')
+    draw(1024).convert('RGB').save('assets/icon-only.png')
+    draw(1024, 0.8, bg=None).save('assets/icon-foreground.png')
+    Image.new('RGB', (1024, 1024), BLUE).save('assets/icon-background.png')
+    draw(2732, 0.3, bg=NAVY).convert('RGB').save('assets/splash.png')
+    draw(2732, 0.3, bg=NAVY).convert('RGB').save('assets/splash-dark.png')
