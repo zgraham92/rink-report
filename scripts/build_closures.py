@@ -24,7 +24,7 @@ from pathlib import Path
 FEED = "https://www.toronto.ca/data/parks/live/skate.json"
 PAGE = ("https://www.toronto.ca/explore-enjoy/parks-recreation/places-spaces/"
         "parks-recreation-service-alerts/outdoor-rink-closures-service-alerts/")
-USER_AGENT = "rink-report/1.0 (City of Toronto skating schedules)"
+USER_AGENT = "skate-scout/1.0 (City of Toronto skating schedules)"
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "site" / "data" / "closures.json"
 

@@ -1,4 +1,4 @@
--- Rink Report: guests, and icebucks shown by people's names on reports and reviews.
+-- Skate Scout: guests, and icebucks shown by people's names on reports and reviews.
 -- Run this once in the Supabase SQL Editor, after 02_players_reports.sql and 04_reviews.sql. Running it again is safe.
 --
 -- Guests use Supabase's anonymous sign-in, so this also needs one switch in the dashboard:

@@ -1,4 +1,4 @@
--- Rink Report: usernames, avatars, icebucks, rink reports and photo review.
+-- Skate Scout: usernames, avatars, icebucks, rink reports and photo review.
 -- Run in the Supabase SQL Editor after setup.sql. It is safe to run again after it changes.
 -- People never write to these tables directly: everything goes through the functions below,
 -- which check who is signed in, keep icebucks honest and block bad words.

@@ -1,4 +1,4 @@
-// Rink Report: tells phones when a saved rink closes or gets a City notice.
+// Skate Scout: tells phones when a saved rink closes or gets a City notice.
 //   GET   gives the app the public key it needs to turn alerts on.
 //   POST  reads the live site's closures.json and sends what is new. The publish workflow calls it after every publish.
 // Anyone can call either one, so no password is needed in GitHub: it takes nothing from the caller, reads only our own

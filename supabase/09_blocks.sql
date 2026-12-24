@@ -1,4 +1,4 @@
--- Rink Report: block another person, so you stop seeing their rink reports and reviews.
+-- Skate Scout: block another person, so you stop seeing their rink reports and reviews.
 -- The App Store and Google Play both ask for this in apps where people can post.
 -- Run in the Supabase SQL Editor after 02, 04 and 07. It is safe to run again.
 -- If you ever rerun 04_reviews.sql or 07_guests.sql, run this file again after it (all three define rink_reviews).

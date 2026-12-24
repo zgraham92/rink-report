@@ -1,4 +1,4 @@
--- Rink Report: let people delete their own account from inside the app.
+-- Skate Scout: let people delete their own account from inside the app.
 -- The App Store and Google Play both require this for apps where people can create an account.
 -- Run this once in Supabase: SQL Editor > New query > paste this file > Run. Running it again is safe.
 --

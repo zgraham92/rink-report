@@ -1,4 +1,4 @@
--- Rink Report sign-in: run once in the Supabase SQL Editor.
+-- Skate Scout sign-in: run once in the Supabase SQL Editor.
 -- One row per signed-in person, holding their profiles (names, ages, saved rinks, activities).
 -- Row-level security means each person can only read and change their own row.
 

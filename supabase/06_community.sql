@@ -1,4 +1,4 @@
--- Rink Report: the Community tab (events posted by admins, and the icebucks leaderboard).
+-- Skate Scout: the Community tab (events posted by admins, and the icebucks leaderboard).
 -- Run in the Supabase SQL Editor after 02_players_reports.sql and 04_reviews.sql. It is safe to run again.
 
 -- ---------- Events ----------
