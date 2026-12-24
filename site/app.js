@@ -287,9 +287,10 @@
       h += renderProfile(msg);
       if (acctView === 'avatar' || acctView === 'photo') { el.innerHTML = h; bindFile('pphoto', uploadMyPhoto); return; }
     } else if (isDemoEmail(acctSent)) {
-      h += msg + '<p>This is the demo account for app store reviewers. Type the password from the review notes.</p>' +
-        '<form id="dform"><input type="email" autocomplete="username" value="' + DEMO_EMAIL + '" hidden>' +
-        '<label class="flabel" for="apass">Password</label>' +
+      h += '<p class="muted small" style="margin:0 0 12px">App store reviewer account. Enter the password from the review notes.</p>' + msg +
+        '<form id="dform"><label class="flabel" for="demail">Email</label>' +
+        '<input type="email" id="demail" autocomplete="username" value="' + DEMO_EMAIL + '" readonly>' +
+        '<label class="flabel" for="apass" style="margin-top:12px">Password</label>' +
         '<input type="password" id="apass" autocomplete="current-password" autocapitalize="off" spellcheck="false" required>' +
         '<div class="btnrow"><button type="submit" class="btn pri">Sign in</button><button type="button" class="btn" data-act="acctretry">Use a different email</button></div></form>';
     } else if (acctSent && NATIVE) {
@@ -318,7 +319,7 @@
         '<p class="muted small" style="margin:6px 0 0">No account needed: guests can send rink reports and write reviews. They show as a name like Guest48213, and don\u2019t earn icebucks or get an avatar.</p>' +
         '<p class="muted small" style="margin-top:14px">Signing in lets you send rink reports, earn icebucks and build your avatar. Your account stores your email and your profiles (names, activities and saved rinks). Without signing in, everything stays on this device.</p>';
     }
-    if (!NATIVE && !user) h += '<p class="small" style="margin-top:14px"><span class="muted">Sign-in is being tested, so only you can see it.</span> <button type="button" class="linkbtn" data-act="signinoff">Hide it on this device</button></p>';
+    if (!NATIVE && !user && !isDemoEmail(acctSent)) h += '<p class="small" style="margin-top:14px"><span class="muted">Sign-in is being tested, so only you can see it.</span> <button type="button" class="linkbtn" data-act="signinoff">Hide it on this device</button></p>';
     el.innerHTML = h;
   }
   var GLOGO = '<svg viewBox="0 0 48 48" aria-hidden="true" width="18" height="18"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
@@ -345,7 +346,7 @@
   function signInEmail() {
     var email = document.getElementById('aemail').value.trim();
     if (!email) return;
-    if (isDemoEmail(email)) { acctMsg = ''; acctSent = DEMO_EMAIL; renderAcct(); document.getElementById('apass').focus(); return; }
+    if (isDemoEmail(email)) { askPassword(); return; }
     var btn = document.querySelector('#aform button[type=submit]');
     btn.disabled = true; btn.textContent = 'Sending\u2026';
     sb.auth.signInWithOtp({ email: email, options: { emailRedirectTo: home() } }).then(function (res) {
@@ -375,6 +376,8 @@
       '<p class="muted small">Want your own username, an avatar and icebucks? Sign in with ' + (NATIVE ? 'your email' : 'Google or your email') + '. Anything you sent as a guest stays up under your guest name, but you won\u2019t be able to change it after you sign in.</p>' +
       '<div class="btnrow"><button type="button" class="btn pri" data-act="guestout">Sign in or create an account</button><button type="button" class="btn" data-act="closesheet">Close</button></div>';
   }
+  // Opens as soon as the reviewer address is complete, so nobody has to tap "Email me a sign-in link" to get to it.
+  function askPassword() { acctMsg = ''; acctSent = DEMO_EMAIL; renderAcct(); document.getElementById('apass').focus(); }
   function signInPassword() {
     var input = document.getElementById('apass'), btn = document.querySelector('#dform button[type=submit]');
     if (!input.value) return;
@@ -2970,6 +2973,7 @@
     if (e.target.id === 'uform') { e.preventDefault(); if (sb) saveUsername(); }
   });
   document.addEventListener('input', function (e) {
+    if (e.target.id === 'aemail') { if (sb && isDemoEmail(e.target.value)) askPassword(); return; }
     if (e.target.id === 'avnum') {
       e.target.value = e.target.value.replace(/[^0-9]/g, '').slice(0, 2);
       draft.number = e.target.value;
