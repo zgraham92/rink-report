@@ -1,4 +1,4 @@
--- Rink Report: amenity fixes made by admins on a rink's page ("Edit amenities").
+-- Skate Scout: amenity fixes made by admins on a rink's page ("Edit amenities").
 -- Run in the Supabase SQL Editor after 02_players_reports.sql. It is safe to run again.
 -- The City's list of amenities comes from Open Data (scripts/build_data.py). This table holds, per rink,
 -- the amenities an admin added that the City doesn't list, and the City ones an admin took away.

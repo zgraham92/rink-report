@@ -3,7 +3,7 @@
 -- If you ever rerun 08_delete_account.sql, run this file again after it (both define delete_my_account).
 --
 -- The account itself is made by hand, so its password is never in this file or in the app:
--- Authentication > Users > Add user > Create new user, with the email reviewer@rinkreport.example, a long
+-- Authentication > Users > Add user > Create new user, with the email reviewer@skatescout.example, a long
 -- password and "Auto Confirm User" ticked. The same email is DEMO_EMAIL in site/app.js.
 --
 -- Reviewers can send reports without being at a rink, so whatever this account posts stays hidden from
@@ -11,7 +11,7 @@
 
 create or replace function public.is_reviewer(p_user uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
-  select exists (select 1 from auth.users where id = p_user and lower(email) = 'reviewer@rinkreport.example');
+  select exists (select 1 from auth.users where id = p_user and lower(email) = 'reviewer@skatescout.example');
 $$;
 revoke execute on function public.is_reviewer(uuid) from public, anon, authenticated;
 
@@ -66,4 +66,4 @@ revoke all on function public.delete_my_account() from public, anon;
 grant execute on function public.delete_my_account() to authenticated;
 
 select 'The reviewer account is set up.' as done,
-  exists (select 1 from auth.users where lower(email) = 'reviewer@rinkreport.example') as account_made;
+  exists (select 1 from auth.users where lower(email) = 'reviewer@skatescout.example') as account_made;

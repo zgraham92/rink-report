@@ -1,5 +1,5 @@
 {
-  "name": "rink-report",
+  "name": "skate-scout",
   "private": true,
   "description": "Native iPhone and Android shells for Skate Scout. The app itself is site/ (plain HTML, CSS and JavaScript, no build step).",
   "scripts": {

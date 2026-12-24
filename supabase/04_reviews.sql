@@ -1,4 +1,4 @@
--- Rink Report: rink reviews (stars, highlights and a short write-up).
+-- Skate Scout: rink reviews (stars, highlights and a short write-up).
 -- Run in the Supabase SQL Editor after 02_players_reports.sql. It is safe to run again.
 -- Each person has one review per rink and can change or delete it. Writing a review of a rink for the
 -- first time earns icebucks once (rewards row 'first_review'), even if it is later deleted and written again.

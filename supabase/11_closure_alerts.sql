@@ -1,4 +1,4 @@
--- Rink Report: phone alerts when a saved rink closes or gets a City notice.
+-- Skate Scout: phone alerts when a saved rink closes or gets a City notice.
 -- Run in the Supabase SQL Editor, then deploy the "closure-alerts" function (supabase/functions/closure-alerts).
 -- It is safe to run again.
 --

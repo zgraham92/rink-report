@@ -30,7 +30,7 @@ from pathlib import Path
 
 API = "https://secure.toronto.ca/c3api_data/v2/DataAccess.svc/festivals_events/events"
 PAGE = "https://www.toronto.ca/explore-enjoy/festivals-events/festivals-events-calendar/"
-USER_AGENT = "rink-report/1.0 (City of Toronto skating schedules)"
+USER_AGENT = "skate-scout/1.0 (City of Toronto skating schedules)"
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "site" / "data" / "city_events.json"
 RINKS = ROOT / "site" / "data" / "rinks.json"

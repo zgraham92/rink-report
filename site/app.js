@@ -326,7 +326,7 @@
   // App Store and Google Play reviewers can't get our emails, so typing this one address asks for a password instead
   // of sending a code. The address can't exist (.example is reserved), and its password is set in the Supabase
   // dashboard: never put it here. What it sends is hidden from everyone else by supabase/10_reviewer.sql.
-  var DEMO_EMAIL = 'reviewer@rinkreport.example';
+  var DEMO_EMAIL = 'reviewer@skatescout.example';
   function isDemoEmail(email) { return String(email || '').trim().toLowerCase() === DEMO_EMAIL; }
   function isDemo() { return !!user && isDemoEmail(user.email); }
   // The database hides the reviewer account's own posts. Show them to the reviewer as anyone else would see theirs, but labelled.
@@ -1615,7 +1615,7 @@
   function openOwner() {
     document.getElementById('sheet-body').innerHTML = '<button type="button" class="hback" data-act="hub" data-v="main">\u2039 Profile</button>' +
       '<h2 id="sheet-title" style="margin:0 0 6px">Change this app</h2>' +
-      '<p class="muted small" style="margin:0 0 10px">Describe what you want changed. This opens Claude Code with the rink-report project selected. Check the request there and send it. The site updates a few minutes after Claude saves the change.</p>' +
+      '<p class="muted small" style="margin:0 0 10px">Describe what you want changed. This opens Claude Code with the Skate Scout project selected. Check the request there and send it. The site updates a few minutes after Claude saves the change.</p>' +
       '<label class="flabel" for="ochange">What should change?</label>' +
       '<textarea id="ochange" placeholder="For example: show the rink\u2019s distance in big type on the map popup"></textarea>' +
       '<div class="btnrow"><a class="btn pri" id="ogo" href="' + claudeLink('') + '" target="_blank" rel="noopener">Open in Claude</a>' +

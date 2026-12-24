@@ -1,4 +1,4 @@
--- Rink Report: feedback and problem reports sent from the app's profile screen.
+-- Skate Scout: feedback and problem reports sent from the app's profile screen.
 -- Run in the Supabase SQL Editor after 02_players_reports.sql. It is safe to run again.
 -- Anyone can send a message, signed in or not. Only admins (rows in public.admins) can read them,
 -- in the app's "Feedback inbox" or here in the Table Editor (table "feedback").
