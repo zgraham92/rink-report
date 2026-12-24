@@ -626,6 +626,8 @@ dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2
 a.mrow { text-decoration: none; }
 .legal h3 { font: 700 1.15rem/1.2 var(--display); margin: 20px 0 4px; }
 .legal p { margin: 0 0 8px; font-size: .92rem; line-height: 1.5; }
+/* Copyright line at the very bottom of the profile page */
+.hubcopy { margin: 20px 0 0; text-align: center; }
 
 /* Touch: every tap target reaches about 44px, links grow an invisible hit area,
    and buttons and cards give a quick press response. */
