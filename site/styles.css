@@ -460,6 +460,8 @@ dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2
 .sesstop > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* The sheet's X: every pop-up page has this one. Text wraps beside it, and it stays in the corner while the page scrolls. */
 .xbtn { float: right; position: sticky; top: 18px; z-index: 3; margin: 18px max(18px, env(safe-area-inset-right, 0px)) 6px 12px; box-shadow: 0 0 0 4px var(--card); width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--chip); color: var(--tx); padding: 0 0 5px; font-size: 2.5rem; line-height: 1; cursor: pointer; }
+/* Except on the screen just before the phone asks for permission (hubRemind() in app.js), at Apple's request. */
+#sheet:has(.preask) .xbtn { display: none; }
 .hubh { margin: 18px 0 8px; font-size: .8rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--mu); }
 .menu { margin-top: 16px; border: 1px solid var(--ln); border-radius: 14px; overflow: hidden; }
 .mrow {
@@ -552,6 +554,10 @@ dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2
 .revby .who + span { flex: none; }
 .ubal { font-size: .78rem; color: var(--tx); margin-left: 2px; }
 .ubal .ibs { font-weight: 600; }
+/* "I agree" above the ways to sign in */
+.agree { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; font-size: .92rem; }
+.agree input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--ac); }
+.agree label { padding: 10px 0; }
 .gtag { display: inline-block; font-size: .7rem; font-weight: 700; line-height: 1.5; padding: 0 6px; border-radius: 6px; background: var(--tint); color: var(--mu); vertical-align: 1px; }
 .rev .rts { margin-top: 6px; }
 .starpick { display: flex; gap: 2px; }

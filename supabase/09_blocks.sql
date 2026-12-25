@@ -1,7 +1,8 @@
 -- Skate Scout: block another person, so you stop seeing their rink reports and reviews.
 -- The App Store and Google Play both ask for this in apps where people can post.
 -- Run in the Supabase SQL Editor after 02, 04 and 07. It is safe to run again.
--- If you ever rerun 04_reviews.sql or 07_guests.sql, run this file again after it (all three define rink_reviews).
+-- If you ever rerun 04_reviews.sql or 07_guests.sql, run this file again after it (all three define rink_reviews),
+-- then 12_moderation.sql, which has the newest versions of rink_reviews and block_author.
 --
 -- Blocking is one-way and private: the blocked person isn't told and can still post. Only the person who
 -- blocked them stops seeing their posts. Guests can block and be blocked too. Admins still see everything

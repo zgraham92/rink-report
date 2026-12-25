@@ -17,6 +17,7 @@ final class RinkGeofence: NSObject, CLLocationManagerDelegate, UNUserNotificatio
     private let stay: TimeInterval = 5 * 60
     private let radius: CLLocationDistance = 100
     private var authWaiters: [() -> Void] = []
+    private var fixWaiters: [(Result<CLLocation, Error>) -> Void] = []
 
     func start() {
         manager.delegate = self
@@ -117,6 +118,44 @@ final class RinkGeofence: NSObject, CLLocationManagerDelegate, UNUserNotificatio
         return id
     }
 
+    // MARK: Where the phone is
+
+    /// One reading, for "Near me" and to check someone is at the rink. Asks for "while using" first if nobody has asked yet.
+    /// maxAge: how old, in seconds, a reading the phone already has may be. Nothing is kept or sent anywhere.
+    func locate(precise: Bool, maxAge: TimeInterval, _ done: @escaping (Result<CLLocation, Error>) -> Void) {
+        switch manager.authorizationStatus {
+        case .notDetermined:
+            authWaiters.append { [weak self] in self?.locate(precise: precise, maxAge: maxAge, done) }
+            manager.requestWhenInUseAuthorization()
+        case .authorizedAlways, .authorizedWhenInUse:
+            if let last = manager.location, -last.timestamp.timeIntervalSinceNow <= maxAge,
+               !precise || last.horizontalAccuracy <= radius {
+                done(.success(last))
+                return
+            }
+            manager.desiredAccuracy = precise ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyHundredMeters
+            fixWaiters.append(done)
+            // Asking again while a reading is on its way would cancel it, so later callers share that one.
+            if fixWaiters.count == 1 { manager.requestLocation() }
+        default:
+            done(.failure(CLError(.denied)))
+        }
+    }
+
+    private func finishFix(_ result: Result<CLLocation, Error>) {
+        let waiters = fixWaiters
+        fixWaiters = []
+        waiters.forEach { $0(result) }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        if let last = locations.last { finishFix(.success(last)) }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        finishFix(.failure(error))
+    }
+
     // MARK: Permissions
 
     func locationStatus() -> String {
@@ -176,6 +215,7 @@ public class RinkRemindersPlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "RinkReminders"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "locate", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "ask", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setRinks", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openSettings", returnType: CAPPluginReturnPromise),
@@ -206,6 +246,29 @@ public class RinkRemindersPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func status(_ call: CAPPluginCall) {
         currentStatus { call.resolve($0) }
+    }
+
+    /// Answers in the shape app.js gets from navigator.geolocation. maxAge is in milliseconds.
+    @objc func locate(_ call: CAPPluginCall) {
+        let precise = call.getBool("precise") ?? false
+        let maxAge = (call.getDouble("maxAge") ?? 0) / 1000
+        DispatchQueue.main.async {
+            RinkGeofence.shared.locate(precise: precise, maxAge: maxAge) { result in
+                switch result {
+                case .success(let fix):
+                    var out: [String: Any] = [
+                        "latitude": fix.coordinate.latitude,
+                        "longitude": fix.coordinate.longitude,
+                        "accuracy": fix.horizontalAccuracy,
+                        "timestamp": fix.timestamp.timeIntervalSince1970 * 1000
+                    ]
+                    if fix.speed >= 0 { out["speed"] = fix.speed }
+                    call.resolve(out)
+                case .failure(let error):
+                    call.reject("No location", (error as? CLError)?.code == .denied ? "DENIED" : "UNAVAILABLE")
+                }
+            }
+        }
     }
 
     @objc func ask(_ call: CAPPluginCall) {
