@@ -1,0 +1,33 @@
+# Checks that the iPhone app still builds, on Codemagic's Macs (codemagic.io, free plan: 250 minutes a month).
+# GitHub's own Macs have rarely been free since November 2026. Nothing is signed or sent to Apple.
+workflows:
+  iphone-check:
+    name: iPhone build check
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      node: 22
+      xcode: latest
+    triggering:
+      events:
+        - pull_request
+      cancel_previous_builds: true
+    when:
+      changeset:
+        includes:
+          - site/
+          - ios/
+          - capacitor.config.json
+          - package.json
+          - package-lock.json
+          - codemagic.yaml
+    scripts:
+      - name: Copy the app into the iPhone project
+        script: |
+          npm ci
+          npx cap sync ios
+      - name: Build the iPhone app for the simulator (no signing)
+        script: >
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug
+          -sdk iphonesimulator -destination 'generic/platform=iOS Simulator'
+          CODE_SIGNING_ALLOWED=NO build
