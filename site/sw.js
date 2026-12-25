@@ -1,5 +1,5 @@
 // Network first, so schedules are always fresh online; the last copy is used offline.
-const CACHE = 'skate-scout-v50';
+const CACHE = 'skate-scout-v51';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'sheet.js', 'avatar.js', 'vendor/supabase.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'manifest.webmanifest',
   'data/rinks.json', 'data/sessions.json', 'data/closures.json', 'data/city_events.json', 'icons/icon-192.png',
   'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-500-normal.woff2', 'fonts/barlow-latin-600-normal.woff2',

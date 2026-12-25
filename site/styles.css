@@ -285,9 +285,14 @@ dialog#sheet {
 @media (min-width: 640px) { dialog#sheet { margin: auto; border-radius: 14px; } }
 /* sheet.js moves the sheet. #scrim dims the page in step with it, so the built-in backdrop stays clear. */
 dialog#sheet { overscroll-behavior: contain; position: fixed; }
-/* The owner likes the iPhone's bounce at the end of a page, so keep it (contain, not none), but don't pass it on to anything around the page:
-   inside another page or app, both would bounce at once. Only WebKit on iPhones knows -webkit-touch-callout; Android keeps pull to refresh. */
-@supports (-webkit-touch-callout: none) { html { overscroll-behavior-y: contain; } }
+/* On iPhones only what's inside #page scrolls, so the tab bar and the fade above it aren't part of the bounce at the end of a page:
+   Safari redraws floating bars badly while the whole page bounces (WebKit bug 315320). The owner likes the bounce, so #page keeps it.
+   Only WebKit on iPhones knows -webkit-touch-callout; everywhere else the whole page scrolls as usual. app.js: pageScroll(), scrollPage(). */
+@supports (-webkit-touch-callout: none) {
+  html:has(#page) { overflow: hidden; }
+  body:has(> #page) { display: flex; flex-direction: column; height: 100dvh; padding-bottom: 0; overflow: hidden; }
+  #page { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; padding-bottom: calc(var(--tabh) + 30px + env(safe-area-inset-bottom, 0px)); }
+}
 dialog#sheet:focus-visible { outline: none; }
 dialog#sheet::backdrop { background: transparent; }
 dialog#sheet.leaving { display: block; inset: 0; height: fit-content; z-index: 2001; pointer-events: none; }
