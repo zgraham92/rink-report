@@ -36,7 +36,7 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
 
   ios:
-    runs-on: macos-15-intel
+    runs-on: macos-26 # GitHub's newest Macs: the older Intel ones almost never had one free
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
