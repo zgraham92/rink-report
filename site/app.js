@@ -39,6 +39,10 @@
   var view = document.getElementById('view');
   var mapwrap = document.getElementById('mapwrap');
   var sheet = document.getElementById('sheet');
+  // On iPhones #page scrolls; everywhere else the window does (see #page in styles.css). The one that doesn't scroll stays at 0.
+  var page = document.getElementById('page');
+  function pageScroll() { return window.scrollY || page.scrollTop; }
+  function scrollPage(y) { window.scrollTo(0, y); page.scrollTop = y; }
 
   // ---------- small helpers ----------
   function esc(s) {
@@ -188,7 +192,7 @@
     var html = av ? Avatar.svg(me.avatar) : ICON.person;
     if (pBtn.dataset.k !== (av ? JSON.stringify(me.avatar) : 'icon')) { pBtn.innerHTML = html; pBtn.dataset.k = av ? JSON.stringify(me.avatar) : 'icon'; }
     if (hubOpen() && hubView === 'main') drawHub();
-    if (av && rinkList.length && curHash() === 'home' && !homeNamed) { homeNamed = true; var y = window.scrollY; renderHome(); window.scrollTo(0, y); }
+    if (av && rinkList.length && curHash() === 'home' && !homeNamed) { homeNamed = true; var y = pageScroll(); renderHome(); scrollPage(y); }
   }
   applySignin();
   function loadScript(src) {
@@ -791,10 +795,10 @@
   function liveRefresh() {
     if (sheet.open) { live.pending = true; return; }
     live.pending = false;
-    var h = curHash(), y = window.scrollY;
+    var h = curHash(), y = pageScroll();
     if (h === 'community') drawLatest();
     else if (h === 'home' && homeView() === 'all') renderResults();
-    else if ((h === 'home' && homeView() === 'mine') || (h.indexOf('rink-') === 0 && (rinkTab[decodeURIComponent(h.slice(5))] || 'sched') === 'sched')) { rerender(); window.scrollTo(0, y); }
+    else if ((h === 'home' && homeView() === 'mine') || (h.indexOf('rink-') === 0 && (rinkTab[decodeURIComponent(h.slice(5))] || 'sched') === 'sched')) { rerender(); scrollPage(y); }
   }
   function latestRep(id) { return (live.by[id] || [])[0] || null; }
 
@@ -2320,7 +2324,7 @@
       profile().name = name; profile().age = age; F.kinds = kinds.slice(); F.ages = groups; saveFilters();
     }
     saveProfiles();
-    if (hubEntry !== 'main') { var y = window.scrollY; closeSheet(); rerender(); window.scrollTo(0, y); return; } // the same day and place on Home
+    if (hubEntry !== 'main') { var y = pageScroll(); closeSheet(); rerender(); scrollPage(y); return; } // the same day and place on Home
     homeDay = null; hubView = 'main'; drawHub(); sheet.scrollTop = 0; turnPage(true); rerender();
   }
   function deleteProfile() {
@@ -2840,7 +2844,7 @@
     else if (hash === 'rinks') renderRinks();
     else if (hash === 'community') renderCommunity();
     else renderHome();
-    window.scrollTo(0, 0);
+    scrollPage(0);
     if (showAcct) openAccount();
     else if (showHub) openHub('main');
   }
@@ -2862,7 +2866,7 @@
     var b = e.target.closest('[data-act]');
     if (!b) return;
     var act = b.dataset.act;
-    var keepScroll = window.scrollY, inSheet = sheet.open;
+    var keepScroll = pageScroll(), inSheet = sheet.open;
     switch (act) {
       case 'sess': openSession(+b.dataset.i); return;
       case 'closesheet': closeSheet(); return;
@@ -2870,14 +2874,14 @@
       case 'fav':
         toggleFav(b.dataset.id); syncFav(b.dataset.id);
         if (hubOpen()) { var hs = sheet.scrollTop; drawHub(); sheet.scrollTop = hs; }
-        if (curHash() === 'home') { rerender(); window.scrollTo(0, keepScroll); }
+        if (curHash() === 'home') { rerender(); scrollPage(keepScroll); }
         popFav(b.dataset.id);
         return;
       case 'homeday':
         homeDay = b.dataset.d; exLimit = 40; rerender();
-        window.scrollTo(0, b.classList.contains('nextday') ? 0 : keepScroll); return;
-      case 'rinkday': rinkDay[decodeURIComponent(location.hash.slice(6))] = b.dataset.d; rerender(); window.scrollTo(0, keepScroll); return;
-      case 'hview': HV = b.dataset.v; store.set('rr:homeview', HV); exLimit = 40; rerender(); window.scrollTo(0, 0); return;
+        scrollPage(b.classList.contains('nextday') ? 0 : keepScroll); return;
+      case 'rinkday': rinkDay[decodeURIComponent(location.hash.slice(6))] = b.dataset.d; rerender(); scrollPage(keepScroll); return;
+      case 'hview': HV = b.dataset.v; store.set('rr:homeview', HV); exLimit = 40; rerender(); scrollPage(0); return;
       case 'evedit': openEventForm(b.dataset.id); return;
       case 'cityall': cityAll = true; drawEvents(); return;
       case 'evsave': saveEvent(); return;
@@ -2907,7 +2911,7 @@
       case 'rkmore': rkLimit += 25; drawRinkList(); return;
       case 'rinktab':
         rinkTab[b.dataset.id] = b.dataset.v;
-        if (curHash() === 'rink-' + b.dataset.id) { var ry = window.scrollY; renderRink(b.dataset.id); window.scrollTo(0, ry); }
+        if (curHash() === 'rink-' + b.dataset.id) { var ry = pageScroll(); renderRink(b.dataset.id); scrollPage(ry); }
         else location.hash = '#rink-' + encodeURIComponent(b.dataset.id);
         return;
       case 'revmore': revShow[b.dataset.id] = (revShow[b.dataset.id] || REV_PAGE) + REV_PAGE; drawReviews(b.dataset.id); return;
@@ -2936,7 +2940,7 @@
       case 'wx': wxOpen = !wxOpen; var wc = store.get('rr:wx', null); if (wc) drawWeather(wc.w); return;
       case 'share': share(rinks[b.dataset.id]); return;
       case 'owner': openOwner(); return;
-      case 'profile': useProfile(b.dataset.id); saveProfiles(); homeDay = null; rerender(); window.scrollTo(0, keepScroll); if (hubOpen()) drawHub(); return;
+      case 'profile': useProfile(b.dataset.id); saveProfiles(); homeDay = null; rerender(); scrollPage(keepScroll); if (hubOpen()) drawHub(); return;
       case 'hub':
         var hv = b.dataset.v || 'main';
         if (hv === 'idea' || hv === 'problem') { if (fbSent !== hv) fbDraft = fbView === hv ? fbDraft : ''; fbView = hv; fbSent = ''; }
@@ -3095,7 +3099,7 @@
         if (ch === 'home' && homeView() === 'all') { renderResults(); return; }
         if (ch === 'rinks') { drawRinkList(); return; }
         if (ch.indexOf('rink-') === 0 && (rinkTab[decodeURIComponent(ch.slice(5))] || 'sched') !== 'sched') return;
-        var y = window.scrollY; rerender(); window.scrollTo(0, y);
+        var y = pageScroll(); rerender(); scrollPage(y);
       }, 60000);
     }).catch(function () {
       view.innerHTML = '<div class="panel" style="margin-top:12px"><h3>Schedules didn\u2019t load</h3><p class="muted">Check your connection and reload the page.</p><div class="btnrow"><button type="button" class="btn pri" onclick="location.reload()">Reload</button></div></div>';
