@@ -163,7 +163,7 @@
   // The database only lets a signed-in person read and change their own row (see supabase/setup.sql).
   var SB_URL = 'https://heisohguzzrvsyzlciix.supabase.co';
   var SB_KEY = 'sb_publishable_E8c4DbE1-nabue0Ot0quwg_llkgkXYk';
-  var SB_LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js';
+  var SB_LIB = 'vendor/supabase.js'; // @supabase/supabase-js 2.120.1, dist/umd/supabase.js
   // In the phone apps, sign-in is always on; on the website it's still being tested (devices that opened #signin).
   var signinOn = NATIVE || store.get('rr:signin', false);
   var pBtn = document.querySelector('.pbtn');
@@ -307,7 +307,7 @@
     } else {
       h += '<p class="muted small" style="margin:0 0 12px">Sign in to keep your profiles and saved rinks in an account, so they follow you to your other devices.</p>' + msg +
         // The app stores want people to accept the terms before they can post, so this sits above every way in (guests too).
-        '<p class="small" style="margin:0 0 14px">By continuing, you agree to the <a href="' + home() + 'terms.html" target="_blank" rel="noopener">Terms of use</a> and <a href="' + home() + 'privacy.html" target="_blank" rel="noopener">Privacy policy</a>.</p>' +
+        '<div class="agree"><input type="checkbox" id="agree" form="aform" required' + (agreed ? ' checked' : '') + '><label for="agree">I agree to the <a href="' + home() + 'terms.html" target="_blank" rel="noopener">Terms of use</a> and <a href="' + home() + 'privacy.html" target="_blank" rel="noopener">Privacy policy</a>.</label></div>' +
         // Google doesn't allow its sign-in inside phone apps' built-in browsers, so the apps use email only.
         (NATIVE ? '' : '<button type="button" class="btn gbtn" data-act="google">' + GLOGO + 'Continue with Google</button>' +
         '<p class="or"><span>or</span></p>') +
@@ -327,6 +327,9 @@
   // of sending a code. The address can't exist (.example is reserved), and its password is set in the Supabase
   // dashboard: never put it here. What it sends is hidden from everyone else by supabase/10_reviewer.sql.
   var DEMO_EMAIL = 'reviewer@skatescout.example';
+  // Every way in waits for the "I agree" box. Unticked, the phone points at the box and says it has to be ticked.
+  var agreed = false;
+  function hasAgreed() { return document.getElementById('agree').reportValidity(); }
   function isDemoEmail(email) { return String(email || '').trim().toLowerCase() === DEMO_EMAIL; }
   function isDemo() { return !!user && isDemoEmail(user.email); }
   // The database hides the reviewer account's own posts. Show them to the reviewer as anyone else would see theirs, but labelled.
@@ -901,18 +904,31 @@
   function backBtn(label, pri) {
     return '<button type="button" class="btn' + (pri ? ' pri' : '') + '" ' + (repFrom != null ? 'data-act="sess" data-i="' + repFrom + '"' : 'data-act="closesheet"') + '>' + label + '</button>';
   }
+  // Works like navigator.geolocation.getCurrentPosition. The iPhone app asks the phone itself (RinkReminders.swift), because
+  // its web view would ask for location a second time, in the name of a web page.
+  var IOSAPP = NATIVE && window.Capacitor.getPlatform() === 'ios';
+  var LOC_ON = NATIVE ? 'open Settings and allow location for Skate Scout' : 'allow location for this site in your browser settings';
+  function getPos(ok, no, o) {
+    if (IOSAPP) phone('locate', { precise: !!o.enableHighAccuracy, maxAge: o.maximumAge }).then(function (p) { ok({ coords: p, timestamp: p.timestamp }); }, function (e) { no({ code: e && e.code === 'DENIED' ? 1 : 2 }); });
+    else if (navigator.geolocation) navigator.geolocation.getCurrentPosition(ok, no, o);
+    else no({ code: 2 });
+  }
+  // Runs go() only when location is already allowed, so opening the app never asks for it.
+  function ifLocAllowed(go) {
+    if (NATIVE) phone('status').then(function (s) { if (/^(always|whenInUse|approx)$/.test(s.location)) go(); }, function () {});
+    else if (navigator.permissions && navigator.permissions.query) navigator.permissions.query({ name: 'geolocation' }).then(function (q) { if (q.state === 'granted') go(); }, function () {});
+  }
   function checkNear(r, done) {
     // Reviewers are nowhere near Toronto, and nobody else sees what they send.
     if (isDemo()) { done(true, 0); return; }
-    if (!navigator.geolocation) { done(false, 'Your browser can\u2019t share a location, so it can\u2019t check you\u2019re at the rink.'); return; }
-    navigator.geolocation.getCurrentPosition(function (p) {
+    getPos(function (p) {
       loc = { lat: p.coords.latitude, lng: p.coords.longitude };
       var d = km(loc, r), acc = (p.coords.accuracy || 0) / 1000;
       if (d <= NEAR_KM) { done(true, d); return; }
       if (acc > NEAR_KM && d - acc <= NEAR_KM) { done(false, 'Your phone couldn\u2019t tell closely enough where you are. Turn on precise location, or step outside, and try again.'); return; }
       done(false, 'You\u2019re ' + fmtKm(d) + ' from ' + r.name + '. Reports can only be sent from within ' + NEAR_KM + ' km of the rink, so everyone can trust them.');
     }, function (err) {
-      done(false, err && err.code === 1 ? 'To send a report, allow location for this site in your browser settings. It\u2019s only used on your phone to check you\u2019re at the rink, and isn\u2019t sent or saved.'
+      done(false, err && err.code === 1 ? 'To send a report, ' + LOC_ON + '. It\u2019s only used on your phone to check you\u2019re at the rink, and isn\u2019t sent or saved.'
         : 'Your location couldn\u2019t be found. Check that location is on and try again.');
     }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
   }
@@ -1019,10 +1035,16 @@
   }
   function flagReport(btn) {
     if (!user) { openAccount(); return; }
-    if (!confirm('Flag this report as rude or inappropriate? Reports flagged by a few people are hidden until they\u2019re checked.')) return;
-    sb.rpc('flag_report', { p_id: +btn.dataset.id }).then(function (res) {
-      btn.outerHTML = '<span class="muted small">' + (res.error ? esc(res.error.message) : 'Flagged. Thanks for letting us know.') + '</span>';
-    });
+    if (!confirm('Flag this report as rude or inappropriate? You won\u2019t see it any more, and we\u2019ll check it within 24 hours.')) return;
+    sendFlag('flag_report', btn);
+  }
+  // The database leaves out posts you flagged (supabase/12_moderation.sql), so everything on screen is simply loaded again.
+  function sendFlag(name, btn) {
+    btn.disabled = true;
+    sb.rpc(name, { p_id: +btn.dataset.id }).then(function (res) {
+      if (res.error) { btn.disabled = false; toast(res.error.message); return; }
+      toast('Flagged. Thanks for letting us know.'); reloadPosts();
+    }, function (err) { btn.disabled = false; toast(errText(err)); });
   }
   // Blocking someone hides their reports and reviews from the person who blocked them (supabase/09_blocks.sql).
   // The database leaves them out, so everything on screen is simply loaded again. The other person isn't told.
@@ -1048,7 +1070,7 @@
   function blockAuthor(btn) {
     if (!user) { openAccount(); return; }
     var name = btn.dataset.n;
-    if (!confirm('Block ' + name + '? You won\u2019t see their reports or reviews any more, and they won\u2019t be told. You can unblock them in your profile.')) return;
+    if (!confirm('Block ' + name + '? You won\u2019t see their reports or reviews any more, and we\u2019ll check this post within 24 hours. They won\u2019t be told. You can unblock them in your profile.')) return;
     btn.disabled = true;
     sb.rpc('block_author', { p_kind: btn.dataset.v, p_id: +btn.dataset.id }).then(function (res) {
       if (res.error) { btn.disabled = false; toast(blockErr(res.error.message)); return; }
@@ -1178,21 +1200,23 @@
     if (r) showNudge(r);
   }
   function startNudge(force) {
-    if (!nudgeOn() || !navigator.geolocation || nudge.watch != null || document.hidden || !rinkList.length) return;
+    if (!nudgeOn() || !(IOSAPP || navigator.geolocation) || nudge.watch != null || document.hidden || !rinkList.length) return;
     var go = function () {
       if (nudge.watch != null || document.hidden) return;
-      nudge.watch = navigator.geolocation.watchPosition(onNudgeFix, function () {}, { enableHighAccuracy: true, maximumAge: 30000, timeout: 60000 });
+      // The iPhone app looks every 30 seconds instead of watching, which is often enough to notice a 5-minute stay.
+      var look = function () { getPos(function (p) { if (nudge.watch != null) onNudgeFix(p); }, function () {}, { enableHighAccuracy: true, maximumAge: 10000 }); };
+      if (IOSAPP) { nudge.watch = 0; look(); }
+      else nudge.watch = navigator.geolocation.watchPosition(onNudgeFix, function () {}, { enableHighAccuracy: true, maximumAge: 30000, timeout: 60000 });
       // Someone standing still may get no new readings, so check the clock as well.
       nudge.timer = setInterval(function () {
+        if (IOSAPP) look();
         if (nudge.rink && nudge.last && Date.now() - nudge.since >= NUDGE_STAY) showNudge(rinks[nudge.rink]);
       }, 30000);
     };
-    if (force) { go(); return; }
-    if (!navigator.permissions || !navigator.permissions.query) return;
-    navigator.permissions.query({ name: 'geolocation' }).then(function (q) { if (q.state === 'granted') go(); }, function () {});
+    if (force) go(); else ifLocAllowed(go);
   }
   function stopNudge() {
-    if (nudge.watch != null) navigator.geolocation.clearWatch(nudge.watch);
+    if (nudge.watch != null && !IOSAPP) navigator.geolocation.clearWatch(nudge.watch);
     if (nudge.timer) clearInterval(nudge.timer);
     nudge.watch = null; nudge.timer = null; nudge.rink = null; nudge.last = null;
   }
@@ -1253,10 +1277,11 @@
       function () { bgBusy = false; hubMsg = 'Reminders couldn\u2019t be turned on. Try again.'; if (hubOpen()) drawHub(); });
   }
   function hubRemind() {
-    var on = nudgeOn(), ready = on && bgReady(), h = HUBBACK + '<h2 id="sheet-title">Report reminders</h2>' + warn(hubMsg);
-    h += '<p style="margin:6px 0 0">After 5 minutes at one of your saved rinks, your phone reminds you to send a rink report.</p>' +
+    var on = nudgeOn(), ready = on && bgReady(), title = '<h2 id="sheet-title">Report reminders</h2>' + warn(hubMsg), h = HUBBACK + title;
+    var about = '<p style="margin:6px 0 0">After 5 minutes at one of your saved rinks, your phone reminds you to send a rink report.</p>' +
       // Google Play and Apple both need this said before the phone's own location question appears.
       '<p style="margin:10px 0 0">Skate Scout collects location data to enable report reminders <b>even when the app is closed or not in use</b>. The check happens on your phone, and your location is never sent to us or saved.</p>';
+    h += about;
     if (!favs.length) {
       return h + '<p class="note" style="margin-top:14px">Save a rink first, so your phone knows where to remind you.</p>' +
         '<div class="btnrow"><button type="button" class="btn pri" data-act="hub" data-v="rinks">Choose my rinks</button></div>';
@@ -1274,12 +1299,16 @@
       else if (store.get('rr:bgasked', false)) fix = 'Right now reminders only work while the app is open. In Settings, set Location to Always.';
       if (window.Capacitor.getPlatform() === 'android') fix = fix.replace('to Always', 'to Allow all the time').replace('Precise Location', 'Use precise location');
     }
-    return h + (fix ? '<p class="warn" role="status" style="margin-top:14px">' + fix + '</p>' : '') +
-      '<div class="btnrow">' + (fix ? '<button type="button" class="btn pri" data-act="bgsettings">Open Settings</button>' :
-        '<button type="button" class="btn pri" data-act="bgon"' + (bgBusy ? ' disabled' : '') + '>' + (bgBusy ? 'Waiting for your answer\u2026' : 'Continue') + '</button>') +
-      (on && fix ? '<button type="button" class="btn" data-act="bgoff">Turn off reminders</button>' : '') + '</div>' +
-      (fix ? '' : '<p class="muted small" style="margin:12px 0 0">Your phone asks about location first, then notifications. Choose ' +
-        (window.Capacitor.getPlatform() === 'android' ? '\u201cAllow all the time\u201d' : '\u201cChange to Always Allow\u201d') + ' to get reminders with the app closed.</p>');
+    if (fix) {
+      return h + '<p class="warn" role="status" style="margin-top:14px">' + fix + '</p>' +
+        '<div class="btnrow"><button type="button" class="btn pri" data-act="bgsettings">Open Settings</button>' +
+        (on ? '<button type="button" class="btn" data-act="bgoff">Turn off reminders</button>' : '') + '</div>';
+    }
+    // Apple wants the screen before the phone's own questions to have one button that leads to them: no X (.preask hides it),
+    // no way back and no advice on what to answer. The phone's question is where people say no. If asking failed, both return.
+    return (hubMsg ? h : '<div class="preask"></div>' + title + about) +
+      '<p class="muted small" style="margin:12px 0 0">Your phone asks about location first, then notifications.</p>' +
+      '<div class="btnrow"><button type="button" class="btn pri" data-act="bgon"' + (bgBusy ? ' disabled' : '') + '>' + (bgBusy ? 'Waiting for your answer\u2026' : 'Continue') + '</button></div>';
   }
   function remindRow() {
     if (!NATIVE) {
@@ -1292,10 +1321,9 @@
   function setNudge(on) {
     store.set('rr:nudge', on); syncReminders();
     if (!on) { stopNudge(); hideNudge(); return; }
-    if (!navigator.geolocation) return;
-    // Turning it on is the one time it asks for location, so the browser's question comes right after the person's tap.
-    navigator.geolocation.getCurrentPosition(function (p) { loc = { lat: p.coords.latitude, lng: p.coords.longitude }; startNudge(true); },
-      function () { hubMsg = 'Allow location for this site in your browser settings so Skate Scout can tell when you\u2019re at a rink.'; if (hubOpen()) drawHub(); },
+    // Turning it on is the one time it asks for location, so the phone's question comes right after the person's tap.
+    getPos(function (p) { loc = { lat: p.coords.latitude, lng: p.coords.longitude }; startNudge(true); },
+      function () { hubMsg = 'To be asked at a rink, ' + LOC_ON + '.'; if (hubOpen()) drawHub(); },
       { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
   }
 
@@ -1518,10 +1546,8 @@
   }
   function flagReview(btn) {
     if (!user) { openAccount(); return; }
-    if (!confirm('Flag this review as rude, untrue or inappropriate? Reviews flagged by a few people are hidden until they\u2019re checked.')) return;
-    sb.rpc('flag_review', { p_id: +btn.dataset.id }).then(function (res) {
-      btn.outerHTML = '<span class="muted small">' + (res.error ? esc(res.error.message) : 'Flagged. Thanks for letting us know.') + '</span>';
-    });
+    if (!confirm('Flag this review as rude, untrue or inappropriate? You won\u2019t see it any more, and we\u2019ll check it within 24 hours.')) return;
+    sendFlag('flag_review', btn);
   }
 
   // ---------- Review queue (app owner only) ----------
@@ -1544,11 +1570,22 @@
       document.getElementById('review').innerHTML = '<h2 id="sheet-title">Review</h2>' + warn(errText(err));
     });
   }
+  function banBtn(kind, x) {
+    return '<button type="button" class="btn small" data-act="ban" data-v="' + kind + '" data-id="' + x.id + '" data-n="' + esc(x.username) + '">Ban ' + esc(x.username) + '</button>';
+  }
+  function banAuthor(btn) {
+    if (!confirm('Ban ' + btn.dataset.n + '? All their reports and reviews are hidden, and they can\u2019t post again.')) return;
+    btn.disabled = true;
+    sb.rpc('ban_author', { p_kind: btn.dataset.v, p_id: +btn.dataset.id }).then(function (res) {
+      if (res.error) { btn.disabled = false; toast(res.error.message); return; }
+      statsAt = 0; reloadPosts(); openReview();
+    }, function (err) { btn.disabled = false; toast(errText(err)); });
+  }
   function drawReview() {
     var el = document.getElementById('review');
     if (!el) return;
     var h = '<h2 id="sheet-title" style="margin:0 0 4px">Review reports and reviews</h2>' +
-      '<p class="muted small" style="margin:0 0 12px">Photos stay hidden until you approve them. Reports and reviews flagged by ' + rv('flags_to_hide') + ' people are hidden until you choose.</p>';
+      '<p class="muted small" style="margin:0 0 12px">Photos stay hidden until you approve them. Reports and reviews flagged by ' + rv('flags_to_hide') + ' people are hidden until you choose. Blocking someone counts as a flag. Please check new ones within 24 hours: the terms promise it.</p>';
     if (!reviewList.length && !flaggedRevs.length) h += '<p>All caught up. Nothing to review.</p>';
     if (reviewList.length && flaggedRevs.length) h += '<h3 class="revh">Reports and photos</h3>';
     reviewList.forEach(function (r) {
@@ -1562,7 +1599,7 @@
           '<div class="btnrow"><button type="button" class="btn pri small" data-act="rvphoto" data-id="' + r.id + '" data-v="1">Approve photo</button>' +
           '<button type="button" class="btn small" data-act="rvphoto" data-id="' + r.id + '" data-v="0">Reject photo</button></div>' : '') +
         (flagged ? '<div class="btnrow"><button type="button" class="btn small" data-act="rvmod" data-id="' + r.id + '" data-v="0">Keep report</button>' +
-          '<button type="button" class="btn small" data-act="rvmod" data-id="' + r.id + '" data-v="1">Hide report</button></div>' : '') + '</div>';
+          '<button type="button" class="btn small" data-act="rvmod" data-id="' + r.id + '" data-v="1">Hide report</button></div>' : '') + '<div class="btnrow">' + banBtn('report', r) + '</div></div>';
     });
     if (flaggedRevs.length) h += '<h3 class="revh">Flagged reviews</h3>';
     flaggedRevs.forEach(function (x) {
@@ -1572,7 +1609,7 @@
         '<span class="tag wn">' + (x.hidden ? 'Hidden after ' : 'Flagged by ') + x.flags + (x.flags === 1 ? ' person' : ' people') + '</span></div>' +
         noteP(x.body) +
         '<div class="btnrow"><button type="button" class="btn small" data-act="rvrev" data-id="' + x.id + '" data-v="0">Keep review</button>' +
-        '<button type="button" class="btn small" data-act="rvrev" data-id="' + x.id + '" data-v="1">Hide review</button></div></div>';
+        '<button type="button" class="btn small" data-act="rvrev" data-id="' + x.id + '" data-v="1">Hide review</button></div><div class="btnrow">' + banBtn('review', x) + '</div></div>';
     });
     el.innerHTML = h + '<div class="btnrow"><button type="button" class="btn" data-act="hub" data-v="main">Back to profile</button></div>';
   }
@@ -2293,12 +2330,14 @@
     useProfile(profiles[0].id); saveProfiles(); hubView = 'main'; drawHub(); rerender();
   }
   // Share, feedback and problem reports have their own page behind the "Support" row (the owner asked for a page, not a drop-down).
+  var SUPPORT = 'support@gappworks.ca';
   function hubSupport() {
     return HUBBACK + '<h2 id="sheet-title">Support</h2>' + (hubNote ? '<p class="note" role="status">' + esc(hubNote) + '</p>' : '') +
       '<div class="menu">' +
       mrow('shareapp', '', ICON.share, 'Share the app', 'Send Skate Scout to a friend') +
       mrow('hub', 'idea', ICON.chat, 'Send feedback', 'Ideas, likes and wishes') +
-      mrow('hub', 'problem', ICON.warn, 'Report a problem', 'Something wrong or not working') + '</div>';
+      mrow('hub', 'problem', ICON.warn, 'Report a problem', 'Something wrong or not working') +
+      '<a class="mrow" href="mailto:' + SUPPORT + '"><span class="mi">' + ICON.inbox + '</span><span class="mt"><b>Email us</b><small>' + SUPPORT + '</small></span><span class="chev" aria-hidden="true">\u203a</span></a></div>';
   }
   // Everything the app must show by law or by a licence, in one place (the owner asked for a Legal page).
   function hubLegal() {
@@ -2481,10 +2520,10 @@
     if (window.L) return Promise.resolve();
     return new Promise(function (resolve, reject) {
       var css = document.createElement('link');
-      css.rel = 'stylesheet'; css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      css.rel = 'stylesheet'; css.href = 'vendor/leaflet/leaflet.css'; // 1.9.4
       document.head.appendChild(css);
       var js = document.createElement('script');
-      js.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      js.src = 'vendor/leaflet/leaflet.js';
       js.onload = resolve; js.onerror = reject;
       document.head.appendChild(js);
     });
@@ -2494,7 +2533,8 @@
   var OSM = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
   var ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
   var VIEWS = {
-    map: function () { return [L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: OSM })]; },
+    // OpenStreetMap wants apps to name themselves (appendUserAgent in capacitor.config.json) and send no Referer, and websites to send one.
+    map: function () { return [L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: OSM, referrerPolicy: NATIVE ? 'no-referrer' : false })]; },
     satellite: function () {
       var o = { maxZoom: 20, maxNativeZoom: 19 };
       return [
@@ -2755,14 +2795,13 @@
 
   // ---------- location ----------
   function locate(after) {
-    if (!navigator.geolocation) { locMsg = 'Your browser can\u2019t share a location.'; after && after(); return; }
     locMsg = 'Finding you…'; after && after();
-    navigator.geolocation.getCurrentPosition(function (p) {
+    getPos(function (p) {
       loc = { lat: p.coords.latitude, lng: p.coords.longitude }; locMsg = '';
       after && after();
       if (map && !mapwrap.hidden) { drawMarkers(); map.setView([loc.lat, loc.lng], 13); }
-    }, function () {
-      locMsg = 'Location is off. Allow location for this site in your browser settings to sort by distance.';
+    }, function (err) {
+      locMsg = err && err.code === 1 ? 'Location is off. To sort by distance, ' + LOC_ON + '.' : 'Your location couldn\u2019t be found. Check that location is on and try again.';
       after && after();
     }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
   }
@@ -2882,6 +2921,7 @@
       case 'revdel': deleteReview(); return;
       case 'rvflag': flagReview(b); return;
       case 'rvrev': reviewRevAct(b); return;
+      case 'ban': banAuthor(b); return;
       case 'sort':
         F.sort = b.dataset.v; saveFilters(); exLimit = 40;
         if (F.sort === 'close' && !loc) { locate(renderHome); return; }
@@ -2954,11 +2994,11 @@
       case 'block': blockAuthor(b); return;
       case 'unblock': unblock(b); return;
       case 'repdel': deleteReport(b); return;
-      case 'google': if (sb) signInGoogle(); return;
+      case 'google': if (sb && hasAgreed()) signInGoogle(); return;
       case 'signout': if (sb) signOut(); return;
       case 'acctdelete': if (e.detail === 0) askDelete(); return; // a keyboard; fingers and mice hold it instead
       case 'acctask': askDelete(); return;
-      case 'guest': if (sb) startGuest(); return;
+      case 'guest': if (sb && hasAgreed()) startGuest(); return;
       case 'guestout': if (sb) { afterGuest = null; signOut(); } return;
       case 'acctretry': acctSent = ''; acctMsg = ''; renderAcct(); return;
       case 'signinoff': signinOn = false; store.set('rr:signin', false); applySignin(); closeSheet(); return;
@@ -2973,7 +3013,8 @@
     if (e.target.id === 'uform') { e.preventDefault(); if (sb) saveUsername(); }
   });
   document.addEventListener('input', function (e) {
-    if (e.target.id === 'aemail') { if (sb && isDemoEmail(e.target.value)) askPassword(); return; }
+    if (e.target.id === 'aemail') { if (sb && agreed && isDemoEmail(e.target.value)) askPassword(); return; }
+    if (e.target.id === 'agree') { agreed = e.target.checked; if (sb && agreed && isDemoEmail(document.getElementById('aemail').value)) askPassword(); return; }
     if (e.target.id === 'avnum') {
       e.target.value = e.target.value.replace(/[^0-9]/g, '').slice(0, 2);
       draft.number = e.target.value;
@@ -3041,9 +3082,7 @@
       startNudge();
       startReminders();
       syncAlerts();
-      if (navigator.permissions && navigator.permissions.query) {
-        navigator.permissions.query({ name: 'geolocation' }).then(function (p) { if (p.state === 'granted') locate(rerender); }, function () {});
-      }
+      ifLocAllowed(function () { locate(rerender); });
       // Keep "on now" and countdowns current without disturbing what the person is doing.
       var ticks = 0;
       setInterval(function () {

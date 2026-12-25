@@ -2,6 +2,7 @@
   "appId": "ca.skatescout.app",
   "appName": "Skate Scout",
   "webDir": "site",
+  "appendUserAgent": "SkateScout/1.0 (+https://gappworks.ca/support)",
   "plugins": {
     "SystemBars": {
       "insetsHandling": "native",

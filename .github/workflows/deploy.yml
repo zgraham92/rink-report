@@ -72,6 +72,9 @@ jobs:
     timeout-minutes: 5
     continue-on-error: true
     steps:
+      # Emails the owner if posts were flagged or people blocked since the last run (supabase/functions/flag-alerts).
+      - run: curl -sS --fail-with-body --max-time 60 -X POST https://heisohguzzrvsyzlciix.supabase.co/functions/v1/flag-alerts
+        continue-on-error: true
       - run: |
           for wait in 15 60; do
             sleep $wait
